@@ -47,8 +47,15 @@
     ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
   </style>
-  <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#4f46e5" />
+  <script>
+    if (window.location.protocol !== 'file:') {
+      var mLink = document.createElement('link');
+      mLink.rel = 'manifest';
+      mLink.href = './manifest.json';
+      document.head.appendChild(mLink);
+    }
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-bridge.js"></script>
 </head>
@@ -936,8 +943,7 @@
         '      </span>',
         '      <button onclick="toggleConnection()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.isOnline ? 'Modo Offline' : 'Voltar Online') + '</button>',
         '      <button onclick="syncNow()" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 border border-brand-500/25 hover:bg-brand-100 transition">Sincronizar Agora (' + pendingCount + ')</button>',
-        '      <button onclick="toggleTheme()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.theme === 'dark' ? '☀️ Claro' : '🌙 Escuro') + '</button>
-      ' + (state.cloudUser ? '<button onclick="handleCloudLogout()" class="text-xs font-bold px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition">Sair</button>' : '<button onclick="state.demoBypass=false; renderApp();" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition">Entrar / Nuvem</button>') + '',
+        '      <button onclick="toggleTheme()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.theme === 'dark' ? '☀️ Claro' : '🌙 Escuro') + '</button>' + (state.cloudUser ? ' <button onclick="handleCloudLogout()" class="text-xs font-bold px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition">Sair</button>' : ' <button onclick="state.demoBypass=false; renderApp();" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition">Entrar / Nuvem</button>') + '',
         '    </div>',
         '  </div>',
         '  <div class="max-w-7xl mx-auto px-4 sm:px-6 pb-3 flex items-center gap-1.5 overflow-x-auto">',
@@ -967,6 +973,11 @@
     }
 
     function changeAgendaStatus(agendaId, newStatus) {
+      const itemPrev = state.agenda.find(function (a) { return a.id === agendaId; });
+      const stPrev = itemPrev ? state.students.find(function (s) { return s.id === itemPrev.studentId; }) : null;
+      const bCfgPrev = stPrev && stPrev.billingConfig ? stPrev.billingConfig : { model: 'mensal', packageRemainingLessons: 5, alertThreshold: 2 };
+      const isChargeablePrev = (newStatus === 'Falta Cobrada') || (bCfgPrev.model === 'por_aula' && (newStatus === 'Concluído' || newStatus === 'Falta Cobrada'));
+
       applyAction('Personal', 'Status da agenda alterado para "' + newStatus + '"', function () {
         const item = state.agenda.find(function (a) { return a.id === agendaId; });
         if (!item) return;
@@ -988,7 +999,7 @@
           });
           if (!alreadyCreated) {
             const newId = 'chg-' + Date.now();
-            state.charges.unshift({
+            const chargeObj = {
               id: newId,
               studentId: student.id,
               studentName: student.name,
@@ -1003,11 +1014,34 @@
               paidAt: '',
               remindersSent: 0,
               paymentLink: 'https://pay.anotaipersonal.app/link/' + newId
-            });
+            };
+            state.charges.unshift(chargeObj);
             state.selectedChargeId = newId;
+            if (state.cloudUser && window.AnotaiCloud) {
+              window.AnotaiCloud.dispatchCloudOperation({
+                type: 'upsert_charge',
+                linkId: student.id,
+                description: chargeObj.plan,
+                amount: chargeObj.amount,
+                dueDateISO: '2026-12-05',
+                dueMonth: chargeObj.dueMonth,
+                status: chargeObj.status,
+                category: chargeObj.category,
+                paymentMethod: chargeObj.paymentMethod,
+                paymentLink: chargeObj.paymentLink
+              }).catch(function () {});
+            }
           }
         }
-      });
+      }, itemPrev ? {
+        type: 'upsert_agenda',
+        id: itemPrev.id,
+        linkId: itemPrev.studentId,
+        eventTime: itemPrev.time,
+        title: itemPrev.title,
+        status: newStatus,
+        billingReady: isChargeablePrev
+      } : null);
     }
 
     function renderAgendaTab() {
@@ -1174,15 +1208,31 @@
     }
 
     function markChargePaid(id) {
+      const chPrev = state.charges.find(function (c) { return c.id === id; });
+      const paidM = state.financePeriod === 'ALL' ? '2026-12' : state.financePeriod;
       applyAction('Personal', 'Cobrança marcada como Pago', function () {
         const ch = state.charges.find(function (c) { return c.id === id; });
         if (ch) {
           ch.status = 'Pago';
           ch.category = 'Recebido';
           ch.paidAt = '01/12/2026';
-          ch.paidMonth = state.financePeriod === 'ALL' ? '2026-12' : state.financePeriod;
+          ch.paidMonth = paidM;
         }
-      });
+      }, chPrev ? {
+        type: 'upsert_charge',
+        id: chPrev.id,
+        linkId: chPrev.studentId,
+        description: chPrev.plan,
+        amount: chPrev.amount,
+        dueDateISO: toIsoDateBR(chPrev.dueDate),
+        dueMonth: chPrev.dueMonth,
+        paidMonth: paidM,
+        status: 'Pago',
+        category: 'Recebido',
+        paymentMethod: chPrev.paymentMethod,
+        paymentLink: chPrev.paymentLink,
+        remindersSent: chPrev.remindersSent || 0
+      } : null);
     }
 
     function sendWhatsappReminder(id) {
@@ -1263,7 +1313,23 @@
           state.selectedChargeId = newId;
         }
         state.editingChargeId = null;
-      });
+      }, (function () {
+        const matchedSt = state.students.find(function (s) { return s.name.toLowerCase() === studentName.toLowerCase(); }) || state.students[0];
+        return matchedSt ? {
+          type: 'upsert_charge',
+          id: state.editingChargeId && state.editingChargeId !== 'NEW' ? state.editingChargeId : null,
+          linkId: matchedSt.id,
+          description: plan,
+          amount: amount,
+          dueDateISO: toIsoDateBR(dueDate),
+          dueMonth: dueMonth,
+          paidMonth: status === 'Pago' ? dueMonth : null,
+          status: status,
+          category: category,
+          paymentMethod: paymentMethod,
+          paymentLink: 'https://pay.anotaipersonal.app/link/' + Date.now()
+        } : null;
+      })());
     }
 
     function computePsiFinanceBuckets() {
@@ -1870,7 +1936,7 @@
             '      </div>',
             '      <div class="text-xs text-slate-500 mt-1">Volume: <strong>' + m.volumeKg.toLocaleString('pt-BR') + ' kg·reps</strong> • Pico: <strong>' + m.peakLoadKg + ' kg</strong> • PSE: <strong>' + m.avgRpe + '</strong></div>',
             '    </div>',
-            '    <button onclick="toggleSetBySet(\'' + student.id + '\', \'' + ex.id + '\')" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition ' + (ex.setBySetEnabled ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700') + '">' + (ex.setBySetEnabled ? 'Série a Série: ATIVO' : 'Ativar Série a Série') + '</button>',
+            '    <button onclick="toggleSetBySet(\'' + student.id + '\', \'' + ex.id + '\')" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition ' + (ex.setBySetEnabled ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700') + '">' + (ex.setBySetEnabled ? 'Série a Série: ATIVO' : 'Ativar Série a Série') + '</button> <button onclick="removeExerciseFromStudent(\'' + student.id + '\', \'' + ex.id + '\')" title="Remover exercício" class="px-2.5 py-1.5 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>',
             '  </div>',
             detailBlock,
             '</div>'
@@ -1884,9 +1950,36 @@
           return '<div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"><div><strong>' + c.date + '</strong> — <strong>' + c.modality + '</strong> <span class="text-slate-500">• ' + c.durationMin + ' min • ' + c.distanceKm + ' km • Zona ' + c.zone + ' • PSE ' + c.rpe + '</span></div><span class="font-bold px-2 py-0.5 rounded-full ' + cCls + '">' + c.origin + '</span></div>';
         }).join('\n');
 
+        const workoutHeaderAndNewExHtml = [
+          '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">',
+          '  <div class="flex flex-wrap items-center justify-between gap-2">',
+          '    <div class="flex-1 min-w-[220px]">',
+          '      <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Ficha Matriz Prescrita (Sincronizada com Tá Pago)</label>',
+          '      <input type="text" value="' + (student.workoutTitle || 'Ficha de Treino') + '" onchange="updateWorkoutTitle('' + student.id + '', this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold" />',
+          '    </div>',
+          '    <span class="text-xs font-semibold text-slate-500">' + student.exercises.length + ' exercício(s)</span>',
+          '  </div>',
+          '  <div class="pt-2 border-t border-slate-200/70 dark:border-slate-700/70">',
+          '    <div class="text-xs font-bold mb-2">+ Adicionar Exercício na Ficha</div>',
+          '    <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">',
+          '      <input id="newExName" type="text" placeholder="Nome do exercício" class="col-span-2 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="newExMuscle" type="text" placeholder="Músculo (ex.: Peitoral)" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="newExSets" type="number" value="4" placeholder="Séries" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="newExReps" type="text" value="10-12" placeholder="Reps" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="newExLoad" type="number" step="0.5" value="25" placeholder="Carga kg" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '    </div>',
+          '    <div class="flex items-center gap-2 mt-2">',
+          '      <select id="newExMode" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"><option value="serie_a_serie">Série a Série (Evolução)</option><option value="padrao">Série Padrão</option></select>',
+          '      <button type="button" onclick="addNewExerciseToStudent('' + student.id + '')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold">+ Incluir Exercício</button>',
+          '    </div>',
+          '  </div>',
+          '</div>'
+        ].join('\n');
+
         bodyHtml = [
           '<div class="space-y-4">',
-          exercisesHtml,
+          workoutHeaderAndNewExHtml,
+          (student.exercises.length === 0 ? '<div class="p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">Nenhum exercício nesta ficha ainda. Use o formulário acima para adicionar o primeiro exercício.</div>' : exercisesHtml),
           '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">',
           '  <div class="font-bold text-sm mb-2">Treinos de Cardio</div>',
           '  <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 mb-3">',
@@ -1954,11 +2047,13 @@
           '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Alerta Pacote (0–10)</span><select onchange="updateStudentBillingRule(\'' + student.id + '\', \'alertThreshold\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold">' + alertOpts + '</select></label>',
           '    </div>',
           '  </div>',
-          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs space-y-1">',
-          '    <div class="font-bold text-sm mb-1">Anamnese &amp; Restrições (Privado do Personal)</div>',
-          '    <div><strong>Lesões:</strong> ' + student.anamnesis.injuries + '</div>',
-          '    <div><strong>Restrições:</strong> ' + student.anamnesis.restrictions + '</div>',
-          '    <div><strong>Disponibilidade:</strong> ' + student.anamnesis.availability + '</div>',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs space-y-2">',
+          '    <div class="flex items-center justify-between gap-2"><div class="font-bold text-sm">Anamnese &amp; Restrições (Privado do Personal)</div><button type="button" onclick="saveStudentAnamnesis('' + student.id + '')" class="px-3 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-bold">Salvar Anamnese</button></div>',
+          '    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Lesões</span><input id="anamInjuries" type="text" value="' + (student.anamnesis.injuries || '') + '" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Restrições</span><input id="anamRestrictions" type="text" value="' + (student.anamnesis.restrictions || '') + '" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Disponibilidade</span><input id="anamAvailability" type="text" value="' + (student.anamnesis.availability || '') + '" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '    </div>',
           '  </div>',
           '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">',
           '    <div class="font-bold text-sm mb-2">Bioimpedância (Personal ou Aluno / Tá Pago)</div>',
@@ -1982,12 +2077,30 @@
         '  <aside class="w-full ' + (collapsed ? 'lg:w-20' : 'lg:w-72') + ' shrink-0 transition-all duration-200">',
         '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200 dark:border-slate-800 shadow-sm">',
         '      <div class="flex items-center ' + (collapsed ? 'justify-center' : 'justify-between') + ' gap-2 mb-3">',
-        (!collapsed ? '<div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Alunos (' + state.students.length + ')</div>' : ''),
+        (!collapsed ? '<div class="flex items-center gap-1.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Alunos (' + state.students.length + ')</span><button onclick="openNewStudentModal()" class="px-2 py-0.5 rounded-lg bg-brand-600 text-white text-[11px] font-bold hover:bg-brand-700">+ Novo</button></div>' : ''),
         '        <button onclick="toggleStudentSidebar()" title="' + (collapsed ? 'Expandir lista de alunos' : 'Recolher lista para a esquerda') + '" class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-brand-500 text-xs font-bold flex items-center gap-1">',
         '          <span>' + (collapsed ? '»' : '« Recolher') + '</span>',
         '        </button>',
         '      </div>',
-        '      <div class="' + (collapsed ? 'grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-1 gap-2' : 'space-y-2') + '">' + sidebarList + '</div>',
+        '      ' + (!collapsed && state.addingNewStudent ? [
+        '<form onsubmit="submitNewStudentForm(event)" class="mb-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">',
+        '  <div class="font-bold text-brand-600 dark:text-brand-400">Novo Aluno (Local + Vínculo)</div>',
+        '  <input id="nsName" type="text" required placeholder="Nome completo" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '  <input id="nsGoal" type="text" placeholder="Objetivo (ex.: Hipertrofia)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '  <input id="nsPhone" type="text" placeholder="WhatsApp" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '  <input id="nsWorkoutTitle" type="text" placeholder="Nome da ficha inicial" value="Ficha A — Força & Hipertrofia" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '  <div class="grid grid-cols-2 gap-1.5">',
+        '    <select id="nsLevel" class="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"><option value="Iniciante">Iniciante</option><option value="Intermediário" selected>Intermediário</option><option value="Avançado">Avançado</option></select>',
+        '    <select id="nsBillingModel" class="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"><option value="mensal">Mensal</option><option value="por_aula">Por Aula</option><option value="pacote">Pacote</option></select>',
+        '  </div>',
+        '  <input id="nsPrice" type="number" step="0.01" value="650" placeholder="Valor R$" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '  <div class="flex gap-1.5 pt-1">',
+        '    <button type="submit" class="flex-1 py-1.5 rounded-lg bg-brand-600 text-white font-bold">Criar</button>',
+        '    <button type="button" onclick="openNewStudentModal()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700">Cancelar</button>',
+        '  </div>',
+        '</form>'
+      ].join('') : '') + '
+      <div class="' + (collapsed ? 'grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-1 gap-2' : 'space-y-2') + '">' + sidebarList + '</div>',
         '    </div>',
         '  </aside>',
         '  <section class="flex-1 min-w-0 w-full space-y-4">',
@@ -2043,6 +2156,182 @@
       ].join('\n');
     }
 
+
+
+    function toIsoDateBR(brDate) {
+      if (!brDate || brDate.indexOf('/') === -1) return new Date().toISOString().slice(0, 10);
+      const p = brDate.split('/');
+      if (p.length !== 3) return new Date().toISOString().slice(0, 10);
+      return p[2] + '-' + p[1].padStart(2, '0') + '-' + p[0].padStart(2, '0');
+    }
+
+    function openNewStudentModal() {
+      state.addingNewStudent = !state.addingNewStudent;
+      saveState();
+      renderApp();
+    }
+
+    function submitNewStudentForm(e) {
+      e.preventDefault();
+      const name = document.getElementById('nsName').value.trim();
+      const goal = document.getElementById('nsGoal').value.trim() || 'Hipertrofia & Condicionamento';
+      const level = document.getElementById('nsLevel').value;
+      const phone = document.getElementById('nsPhone').value.trim();
+      const model = document.getElementById('nsBillingModel').value;
+      const price = parseFloat(document.getElementById('nsPrice').value) || 650;
+      const workoutTitle = document.getElementById('nsWorkoutTitle').value.trim() || 'Ficha A — Base';
+
+      if (!name) return;
+      const initials = name.split(' ').slice(0, 2).map(function (p) { return p[0] || ''; }).join('').toUpperCase() || 'AL';
+      const newId = 'alu-' + Date.now();
+      const code = (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-GAB01';
+
+      applyAction('Personal', 'Novo aluno cadastrado: ' + name, function () {
+        state.students.unshift({
+          id: newId,
+          name: name,
+          age: 30,
+          phone: phone,
+          avatarBg: 'from-brand-600 to-indigo-700',
+          initials: initials,
+          goal: goal,
+          level: level,
+          status: 'Ativo',
+          taPagoLinked: false,
+          taPagoCode: code,
+          unreadStudentWorkout: false,
+          lastSyncLabel: 'Aguardando vínculo Tá Pago (' + code + ')',
+          fatigueMetric: 'volume_semanal',
+          billingConfig: {
+            model: model,
+            lessonPrice: model === 'por_aula' ? price : 140,
+            monthlyPrice: model === 'mensal' ? price : 680,
+            dueDay: 10,
+            closingDaysBefore: 5,
+            packageTotalLessons: 10,
+            packageRemainingLessons: 10,
+            packagePrice: model === 'pacote' ? price : 1100,
+            alertThreshold: 2,
+            autoPaymentLink: 'https://pay.anotaipersonal.app/link/' + newId
+          },
+          anamnesis: {
+            injuries: 'Nenhuma informada.',
+            restrictions: 'Nenhuma informada.',
+            availability: 'A combinar.',
+            notes: ''
+          },
+          bioimpedance: [],
+          workoutTitle: workoutTitle,
+          exercises: [],
+          cardioWorkouts: [],
+          workoutLogs: []
+        });
+        state.selectedStudentId = newId;
+        state.addingNewStudent = false;
+        state.studentSubTab = 'treino';
+      });
+    }
+
+    function updateWorkoutTitle(studentId, newTitle) {
+      const titleClean = (newTitle || '').trim();
+      if (!titleClean) return;
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st || st.workoutTitle === titleClean) return;
+
+      applyAction('Personal', 'Título da ficha atualizado para "' + titleClean + '"', function () {
+        st.workoutTitle = titleClean;
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: titleClean,
+        exercises: st.exercises
+      });
+    }
+
+    function addNewExerciseToStudent(studentId) {
+      const name = document.getElementById('newExName').value.trim();
+      const muscle = document.getElementById('newExMuscle').value.trim() || 'Geral';
+      const sets = Number(document.getElementById('newExSets').value) || 4;
+      const reps = document.getElementById('newExReps').value.trim() || '10-12';
+      const loadKg = Number(document.getElementById('newExLoad').value) || 20;
+      const mode = document.getElementById('newExMode').value;
+
+      if (!name) {
+        alert('Informe o nome do exercício.');
+        return;
+      }
+
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+
+      const isSetBySet = mode === 'serie_a_serie';
+      const newEx = {
+        id: 'ex-' + Date.now(),
+        name: name,
+        muscle: muscle,
+        sets: sets,
+        reps: reps,
+        loadKg: loadKg,
+        restSec: 90,
+        rpe: 8.0,
+        refLoadKg: loadKg,
+        setBySetEnabled: isSetBySet,
+        setEntries: buildDefaultSetChain(loadKg, reps, 8.0, 90),
+        lastOrigin: 'Personal',
+        lastUpdated: 'Hoje, ' + currentTimeShort()
+      };
+
+      applyAction('Personal', 'Exercício "' + name + '" adicionado à ficha de ' + st.name, function () {
+        st.exercises.push(newEx);
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: st.workoutTitle,
+        exercises: st.exercises
+      });
+    }
+
+    function removeExerciseFromStudent(studentId, exId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      applyAction('Personal', 'Exercício removido da ficha', function () {
+        st.exercises = st.exercises.filter(function (e) { return e.id !== exId; });
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: st.workoutTitle,
+        exercises: st.exercises
+      });
+    }
+
+    function saveStudentAnamnesis(studentId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      const injuries = document.getElementById('anamInjuries').value.trim();
+      const restrictions = document.getElementById('anamRestrictions').value.trim();
+      const availability = document.getElementById('anamAvailability').value.trim();
+
+      applyAction('Personal', 'Anamnese privada atualizada para ' + st.name, function () {
+        st.anamnesis = Object.assign({}, st.anamnesis, {
+          injuries: injuries,
+          restrictions: restrictions,
+          availability: availability
+        });
+      }, {
+        type: 'save_anamnesis',
+        linkId: st.id,
+        injuries: injuries,
+        restrictions: restrictions,
+        availability: availability,
+        clinicalNotes: st.anamnesis.notes || ''
+      });
+    }
 
     function copyPersonalInviteCode() {
       const code = (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-GAB01';
@@ -2299,7 +2588,7 @@
       ].join('\n');
     }
 
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
       navigator.serviceWorker.register('./sw.js').catch(function () {});
     }
 

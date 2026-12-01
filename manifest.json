@@ -3,6 +3,7 @@
   "short_name": "Anotaí Personal",
   "description": "Gestão completa para Personal Trainers com agenda, financeiro, revisão de treinos e sincronização bilateral com o Tá Pago.",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#4f46e5",

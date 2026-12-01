@@ -1,4 +1,4 @@
-const CACHE_NAME = 'anotai-personal-v2';
+const CACHE_NAME = 'anotai-personal-v4';
 const ASSETS = [
   './',
   './index.html',

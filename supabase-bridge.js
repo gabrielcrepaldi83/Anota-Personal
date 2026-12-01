@@ -215,6 +215,16 @@ window.AnotaiCloud = (function () {
     } else if (op.type === 'update_link_config') {
       if (!isUuid(op.linkId)) return;
       await client.from('coach_links').update(op.fields).eq('id', op.linkId);
+    } else if (op.type === 'save_anamnesis') {
+      if (!isUuid(op.linkId)) return;
+      await client.from('private_anamnesis').upsert({
+        link_id: op.linkId,
+        injuries: op.injuries || '',
+        restrictions: op.restrictions || '',
+        availability: op.availability || '',
+        clinical_notes: op.clinicalNotes || '',
+        updated_at: new Date().toISOString()
+      });
     } else if (op.type === 'upsert_agenda') {
       if (!isUuid(op.linkId)) return;
       const row = {
