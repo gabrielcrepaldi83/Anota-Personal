@@ -1,0 +1,2323 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Anotaí Personal &amp; Tá Pago — Gestão e Telemetria</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            },
+            pago: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
+  </style>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#4f46e5" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./supabase-bridge.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200 overflow-x-hidden">
+  <div id="app" class="min-h-screen flex flex-col"></div>
+
+  <script>
+    const STORAGE_KEY = 'anotai_personal_ta_pago_v4_1';
+
+    const AGENDA_STATUS_LIST = [
+      'Agendado',
+      'Confirmado',
+      'Concluído',
+      'Remarcado',
+      'Falta Cobrada',
+      'Falta Justificada',
+      'Cancelada pelo Personal',
+      'Pendente Revisão'
+    ];
+
+    const FINANCE_CARDS_CONFIG = [
+      { id: 'TOTAL_PREVISTO', label: 'Total previsto', sub: 'Sessões e planos cobráveis do período', tone: 'slate', icon: '$' },
+      { id: 'RECEITAS_PAGAS', label: 'Receitas pagas', sub: 'Apenas recebimentos do período', tone: 'emerald', icon: '↓' },
+      { id: 'RECEITAS_A_VENCER', label: 'Receitas à vencer', sub: 'Ainda não passaram da data de vencimento', tone: 'rose', icon: '↑' },
+      { id: 'RECEITAS_VENCIDAS', label: 'RECEITAS VENCIDAS', sub: 'Vencimento já passou no período e ainda não foram pagas', tone: 'amber', icon: '!' },
+      { id: 'OUTROS_PERIODOS', label: 'RECEBIMENTOS DE OUTROS PERÍODOS', sub: 'Pagamentos recebidos fora do período atual (antecipados ou atrasados)', tone: 'teal', icon: '⇄' },
+      { id: 'VENCIDAS_ANTERIORES', label: 'RECEITAS VENCIDAS DE PERÍODOS ANTERIORES', sub: 'Apenas receitas vencidas não recebidas fora do período atual', tone: 'red', icon: '⚠' },
+      { id: 'TICKET_MEDIO', label: 'TICKET MÉDIO', sub: 'Média por aluno ativo no período selecionado', tone: 'indigo', icon: 'Ø' }
+    ];
+
+    const FATIGUE_METRICS = [
+      {
+        id: 'volume_semanal',
+        name: 'Volume Semanal (Séries / Tonelagem)',
+        shortName: 'Volume Semanal',
+        desc: 'Avalia séries semanais acumuladas e tonelagem total (kg) por grupo muscular.'
+      },
+      {
+        id: 'rpe',
+        name: 'RPE / PSE (Esforço Percebido 1–10)',
+        shortName: 'RPE / PSE (1–10)',
+        desc: 'Mede proximidade da falha e esforço percebido nas séries e sessões.'
+      },
+      {
+        id: 'srpe',
+        name: 'sRPE (Carga Interna da Sessão)',
+        shortName: 'sRPE Sessão',
+        desc: 'Combina duração da sessão (min) × PSE para leitura de estresse interno.'
+      },
+      {
+        id: 'queda_carga',
+        name: 'Queda de Performance / Carga',
+        shortName: 'Queda de Carga',
+        desc: 'Compara carga máxima/média executada vs. referência anterior do aluno.'
+      },
+      {
+        id: 'frequencia_recuperacao',
+        name: 'Frequência & Recuperação Muscular',
+        shortName: 'Frequência / Rec.',
+        desc: 'Verifica intervalo desde o último estímulo e prontidão para novo treino.'
+      }
+    ];
+
+    function buildDefaultSetChain(baseLoad, repsStr, rpe, restSec) {
+      const safeRest = restSec || 90;
+      const s1 = Math.max(0, Number((baseLoad * 0.72).toFixed(1)));
+      const s2 = Math.max(0, Number((baseLoad * 0.88).toFixed(1)));
+      const s3 = Number(baseLoad);
+      const s4 = Number((baseLoad + 2.5).toFixed(1));
+      const repNum = parseInt(String(repsStr).split('-').pop(), 10) || 10;
+
+      return [
+        { id: 's-' + Math.random().toString(36).slice(2, 7), setNumber: 1, weightKg: s1, reps: Math.min(15, repNum + 2), rpe: Math.max(5.5, Number((rpe - 1.5).toFixed(1))), restSec: safeRest, note: 'Aquecimento / ativação' },
+        { id: 's-' + Math.random().toString(36).slice(2, 7), setNumber: 2, weightKg: s2, reps: repNum, rpe: Math.max(6.0, Number((rpe - 0.8).toFixed(1))), restSec: safeRest, note: 'Aproximação de carga' },
+        { id: 's-' + Math.random().toString(36).slice(2, 7), setNumber: 3, weightKg: s3, reps: repNum, rpe: Number(rpe), restSec: safeRest, note: 'Série de trabalho principal' },
+        { id: 's-' + Math.random().toString(36).slice(2, 7), setNumber: 4, weightKg: s4, reps: Math.max(6, repNum - 1), rpe: Math.min(10, Number((rpe + 0.5).toFixed(1))), restSec: safeRest + 15, note: 'Top set / evolução de carga' }
+      ];
+    }
+
+    function createSeedState() {
+      return {
+        theme: 'light',
+        authMode: 'login',
+        authChecked: false,
+        cloudUser: null,
+        cloudProfile: null,
+        demoBypass: false,
+        authError: '',
+        authLoading: false,
+        activeTab: 'alunos',
+        selectedStudentId: 'alu-1',
+        studentSidebarCollapsed: false,
+        studentSubTab: 'treino',
+        financePeriod: '2026-12',
+        financeCardFilter: 'TODOS',
+        financeSearch: '',
+        selectedChargeId: 'chg-1',
+        editingChargeId: null,
+        isOnline: true,
+        lastSyncAt: 'Hoje, 09:00',
+        syncQueue: [],
+        syncLogs: [
+          { id: 'sl-1', time: 'Hoje, 07:16', origin: 'Aluno / Tá Pago', text: 'Camila Rocha enviou alterações de carga e exercício pelo Tá Pago (pendente revisão).' },
+          { id: 'sl-2', time: 'Ontem, 21:15', origin: 'Personal', text: 'Personal configurou modelo de cobrança e alertas de pacote/fechamento.' }
+        ],
+
+        pendingReviews: [
+          {
+            id: 'rev-1',
+            studentId: 'alu-1',
+            studentName: 'Camila Rocha',
+            date: '01/12/2026',
+            time: '07:16',
+            contextCode: 'PERS-GAB01',
+            exerciseId: 'ex-1',
+            exerciseName: 'Elevação Pélvica com Barra',
+            prescribedText: '4 séries • Carga pico 90 kg • Elevação Pélvica com Barra',
+            executedText: '4 séries • Carga pico 97.5 kg • Substituição pontual: Elevação Pélvica na Máquina Articulada',
+            newExerciseName: 'Elevação Pélvica na Máquina Articulada',
+            newLoadKg: 97.5,
+            newSets: 4,
+            newReps: '10-12',
+            diffReasons: ['Carga alterada (+7.5 kg)', 'Tipo de exercício alterado'],
+            status: 'pendente'
+          }
+        ],
+
+        students: [
+          {
+            id: 'alu-1',
+            name: 'Camila Rocha',
+            age: 29,
+            phone: '(16) 99123-4567',
+            avatarBg: 'from-indigo-600 to-violet-600',
+            initials: 'CR',
+            goal: 'Hipertrofia & Glúteos',
+            level: 'Intermediário',
+            status: 'Ativo',
+            taPagoLinked: true,
+            taPagoCode: 'PERS-GAB01',
+            unreadStudentWorkout: true,
+            lastSyncLabel: 'Hoje, 07:16 (Aluno / Tá Pago)',
+            fatigueMetric: 'volume_semanal',
+            billingConfig: {
+              model: 'mensal',
+              lessonPrice: 140,
+              monthlyPrice: 680,
+              dueDay: 10,
+              closingDaysBefore: 5,
+              packageTotalLessons: 12,
+              packageRemainingLessons: 3,
+              packagePrice: 1200,
+              alertThreshold: 3,
+              autoPaymentLink: 'https://pay.anotaipersonal.app/link/camila-rocha-2026-12'
+            },
+            anamnesis: {
+              injuries: 'Leve condromalácia patelar esquerda (sem dor aguda há 4 meses).',
+              restrictions: 'Evitar impacto alto repetitivo e dor articular em flexão profunda.',
+              availability: 'Seg, Qua e Sex às 07h (presencial) + Ter e Qui no Tá Pago.',
+              notes: 'Responde muito bem a evolução de carga série a série em inferiores.'
+            },
+            bioimpedance: [
+              {
+                id: 'bio-1',
+                date: '15/09/2026',
+                weightKg: 64.0,
+                skeletalMuscleKg: 26.9,
+                bodyFatPct: 24.2,
+                visceralFat: 4,
+                basalMetabolismKcal: 1390,
+                bodyWaterPct: 55.1,
+                origin: 'Personal',
+                note: 'Bioimpedância clínica inicial'
+              },
+              {
+                id: 'bio-2',
+                date: '25/11/2026',
+                weightKg: 63.8,
+                skeletalMuscleKg: 27.8,
+                bodyFatPct: 22.1,
+                visceralFat: 3,
+                basalMetabolismKcal: 1425,
+                bodyWaterPct: 56.8,
+                origin: 'Aluno / Tá Pago',
+                note: 'Lançado pela aluna no Tá Pago após pesagem matinal'
+              }
+            ],
+            workoutTitle: 'Ficha A/B — Hipertrofia & Evolução de Carga',
+            exercises: [
+              {
+                id: 'ex-1',
+                name: 'Elevação Pélvica com Barra',
+                muscle: 'Glúteos',
+                sets: 4,
+                reps: '10-12',
+                loadKg: 90,
+                restSec: 90,
+                rpe: 8.5,
+                refLoadKg: 85,
+                setBySetEnabled: true,
+                setEntries: [
+                  { id: 's-101', setNumber: 1, weightKg: 65, reps: 12, rpe: 6.5, restSec: 75, note: 'Ativação glútea' },
+                  { id: 's-102', setNumber: 2, weightKg: 75, reps: 11, rpe: 7.5, restSec: 90, note: 'Ritmo controlado' },
+                  { id: 's-103', setNumber: 3, weightKg: 85, reps: 10, rpe: 8.5, restSec: 90, note: 'Pausa de 2s no topo' },
+                  { id: 's-104', setNumber: 4, weightKg: 90, reps: 10, rpe: 9.0, restSec: 120, note: 'Recorde de carga do ciclo' }
+                ],
+                lastOrigin: 'Aluno / Tá Pago',
+                lastUpdated: 'Hoje, 07:16'
+              },
+              {
+                id: 'ex-2',
+                name: 'Leg Press 45°',
+                muscle: 'Quadríceps',
+                sets: 4,
+                reps: '10-12',
+                loadKg: 150,
+                restSec: 90,
+                rpe: 8.0,
+                refLoadKg: 155,
+                setBySetEnabled: false,
+                setEntries: buildDefaultSetChain(150, '10-12', 8.0, 90),
+                lastOrigin: 'Personal',
+                lastUpdated: 'Hoje, 07:05'
+              }
+            ],
+            cardioWorkouts: [
+              {
+                id: 'car-1',
+                date: '30/11/2026',
+                modality: 'Esteira — Ritmo Contínuo Moderado',
+                durationMin: 25,
+                distanceKm: 3.1,
+                zone: 'Z3',
+                calories: 215,
+                rpe: 7.0,
+                origin: 'Aluno / Tá Pago',
+                note: 'Pós-treino leve para circulação'
+              }
+            ],
+            workoutLogs: [
+              {
+                id: 'log-101',
+                date: '01/12/2026',
+                time: '07:16',
+                title: 'Treino Autônomo — Glúteos & Cardio',
+                origin: 'Aluno / Tá Pago',
+                durationMin: 62,
+                sessionRpe: 8.5
+              }
+            ]
+          },
+          {
+            id: 'alu-2',
+            name: 'Lucas Menezes',
+            age: 34,
+            phone: '(16) 99876-5432',
+            avatarBg: 'from-emerald-600 to-teal-600',
+            initials: 'LM',
+            goal: 'Emagrecimento & Condicionamento',
+            level: 'Intermediário',
+            status: 'Ativo',
+            taPagoLinked: true,
+            taPagoCode: 'PERS-GAB01',
+            unreadStudentWorkout: false,
+            lastSyncLabel: 'Ontem, 18:40 (Personal)',
+            fatigueMetric: 'srpe',
+            billingConfig: {
+              model: 'pacote',
+              lessonPrice: 130,
+              monthlyPrice: 620,
+              dueDay: 15,
+              closingDaysBefore: 4,
+              packageTotalLessons: 10,
+              packageRemainingLessons: 2,
+              packagePrice: 1100,
+              alertThreshold: 2,
+              autoPaymentLink: 'https://pay.anotaipersonal.app/link/lucas-menezes-pacote'
+            },
+            anamnesis: {
+              injuries: 'Histórico leve de sobrecarga lombar em 2024.',
+              restrictions: 'Priorizar estabilidade de core e progressão responsável.',
+              availability: 'Ter e Qui às 18h (presencial) + Seg, Qua e Sex cardio/força no Tá Pago.',
+              notes: 'Foco em redução de gordura visceral e melhora cardiorrespiratória.'
+            },
+            bioimpedance: [
+              {
+                id: 'bio-202',
+                date: '22/11/2026',
+                weightKg: 88.9,
+                skeletalMuscleKg: 35.6,
+                bodyFatPct: 25.0,
+                visceralFat: 9,
+                basalMetabolismKcal: 1855,
+                bodyWaterPct: 54.3,
+                origin: 'Personal',
+                note: 'Redução de gordura visceral e %BF mantendo massa magra'
+              }
+            ],
+            workoutTitle: 'Full Body Metabólico & Força',
+            exercises: [
+              {
+                id: 'ex-201',
+                name: 'Supino Reto com Halteres',
+                muscle: 'Peitoral',
+                sets: 4,
+                reps: '10-12',
+                loadKg: 28,
+                restSec: 75,
+                rpe: 8.0,
+                refLoadKg: 26,
+                setBySetEnabled: true,
+                setEntries: [
+                  { id: 's-21', setNumber: 1, weightKg: 20, reps: 12, rpe: 6.5, restSec: 60, note: 'Aquecimento' },
+                  { id: 's-22', setNumber: 2, weightKg: 24, reps: 12, rpe: 7.5, restSec: 75, note: 'Progressão' },
+                  { id: 's-23', setNumber: 3, weightKg: 26, reps: 11, rpe: 8.0, restSec: 75, note: 'Controle excêntrico' },
+                  { id: 's-24', setNumber: 4, weightKg: 28, reps: 10, rpe: 8.5, restSec: 90, note: 'Carga máxima do dia' }
+                ],
+                lastOrigin: 'Personal',
+                lastUpdated: 'Ontem, 18:40'
+              }
+            ],
+            cardioWorkouts: [
+              {
+                id: 'car-201',
+                date: '29/11/2026',
+                modality: 'Caminhada Acelerada ao Ar Livre',
+                durationMin: 40,
+                distanceKm: 4.2,
+                zone: 'Z2',
+                calories: 360,
+                rpe: 6.5,
+                origin: 'Aluno / Tá Pago',
+                note: 'Zona aeróbica base de emagrecimento'
+              }
+            ],
+            workoutLogs: [
+              {
+                id: 'log-201',
+                date: '30/11/2026',
+                time: '18:40',
+                title: 'Treino Presencial — Tronco & Estabilidade',
+                origin: 'Personal',
+                durationMin: 50,
+                sessionRpe: 8.0
+              }
+            ]
+          },
+          {
+            id: 'alu-3',
+            name: 'Marina Duarte',
+            age: 27,
+            phone: '(16) 99555-1122',
+            avatarBg: 'from-amber-500 to-orange-600',
+            initials: 'MD',
+            goal: 'Performance Corrida & Força',
+            level: 'Avançado',
+            status: 'Ativo',
+            taPagoLinked: true,
+            taPagoCode: 'PERS-GAB01',
+            unreadStudentWorkout: false,
+            lastSyncLabel: 'Ontem, 21:45 (Aluno / Tá Pago)',
+            fatigueMetric: 'queda_carga',
+            billingConfig: {
+              model: 'por_aula',
+              lessonPrice: 150,
+              monthlyPrice: 620,
+              dueDay: 5,
+              closingDaysBefore: 3,
+              packageTotalLessons: 8,
+              packageRemainingLessons: 6,
+              packagePrice: 1050,
+              alertThreshold: 2,
+              autoPaymentLink: 'https://pay.anotaipersonal.app/link/marina-duarte-aula'
+            },
+            anamnesis: {
+              injuries: 'Sem lesões ativas; atenção a volume de impacto antes de provas.',
+              restrictions: 'Evitar carga máxima de pernas em véspera de treino intervalado de pista.',
+              availability: 'Qua e Sex às 06h + rodagens e treinos no Tá Pago.',
+              notes: 'Foco em economia de corrida e força unilateral.'
+            },
+            bioimpedance: [
+              {
+                id: 'bio-301',
+                date: '20/11/2026',
+                weightKg: 56.8,
+                skeletalMuscleKg: 25.4,
+                bodyFatPct: 17.6,
+                visceralFat: 2,
+                basalMetabolismKcal: 1365,
+                bodyWaterPct: 59.2,
+                origin: 'Personal',
+                note: 'Ótima composição para corrida'
+              }
+            ],
+            workoutTitle: 'Força Específica Corredores',
+            exercises: [
+              {
+                id: 'ex-301',
+                name: 'Agachamento Búlgaro',
+                muscle: 'Glúteos',
+                sets: 3,
+                reps: '8-10',
+                loadKg: 18,
+                restSec: 90,
+                rpe: 8.5,
+                refLoadKg: 20,
+                setBySetEnabled: false,
+                setEntries: buildDefaultSetChain(18, '8-10', 8.5, 90),
+                lastOrigin: 'Aluno / Tá Pago',
+                lastUpdated: 'Ontem, 21:45'
+              }
+            ],
+            cardioWorkouts: [
+              {
+                id: 'car-301',
+                date: '29/11/2026',
+                modality: 'Corrida de Rua — Rodagem Progressiva',
+                durationMin: 48,
+                distanceKm: 9.2,
+                zone: 'Z4',
+                calories: 590,
+                rpe: 8.5,
+                origin: 'Aluno / Tá Pago',
+                note: 'Últimos 2 km em ritmo de prova 10k'
+              }
+            ],
+            workoutLogs: [
+              {
+                id: 'log-301',
+                date: '30/11/2026',
+                time: '21:45',
+                title: 'Treino Autônomo — Força Unilateral',
+                origin: 'Aluno / Tá Pago',
+                durationMin: 45,
+                sessionRpe: 8.5
+              }
+            ]
+          }
+        ],
+
+        agenda: [
+          {
+            id: 'ag-1',
+            time: '07:00',
+            studentId: 'alu-1',
+            title: 'Presencial — Glúteos & Força',
+            status: 'Concluído',
+            origin: 'Personal',
+            notes: 'Concluído com evolução de carga.',
+            billingReady: false
+          },
+          {
+            id: 'ag-2',
+            time: '09:00',
+            studentId: 'alu-2',
+            title: 'Presencial — Condicionamento & Cardio',
+            status: 'Falta Cobrada',
+            origin: 'Personal',
+            notes: 'Não compareceu sem aviso prévio.',
+            billingReady: true
+          },
+          {
+            id: 'ag-3',
+            time: '11:00',
+            studentId: 'alu-3',
+            title: 'Aula Avulsa — Corrida & Força',
+            status: 'Concluído',
+            origin: 'Personal',
+            notes: 'Pronta para gerar cobrança por aula.',
+            billingReady: true
+          },
+          {
+            id: 'ag-4',
+            time: '16:00',
+            studentId: 'alu-1',
+            title: 'Treino Autônomo no Tá Pago',
+            status: 'Pendente Revisão',
+            origin: 'Aluno / Tá Pago',
+            notes: 'Alteração de carga e exercício recebida pelo Tá Pago.',
+            billingReady: false
+          }
+        ],
+
+        charges: [
+          {
+            id: 'chg-1',
+            studentId: 'alu-1',
+            studentName: 'Camila Rocha',
+            plan: 'Mensal Presencial + Tá Pago (Fechamento 5 dias antes)',
+            amount: 1000,
+            dueDate: '10/12/2026',
+            dueMonth: '2026-12',
+            paidMonth: '2026-12',
+            status: 'Pago',
+            category: 'Recebido',
+            paymentMethod: 'Pix',
+            paidAt: '01/12/2026',
+            remindersSent: 0,
+            paymentLink: 'https://pay.anotaipersonal.app/link/chg-1'
+          },
+          {
+            id: 'chg-2',
+            studentId: 'alu-2',
+            studentName: 'Lucas Menezes',
+            plan: 'Pacote 10 Aulas (Alerta ativo: restam 2 aulas)',
+            amount: 1680,
+            dueDate: '12/12/2026',
+            dueMonth: '2026-12',
+            paidMonth: '',
+            status: 'A vencer',
+            category: 'A Vencer',
+            paymentMethod: 'Pix',
+            paidAt: '',
+            remindersSent: 0,
+            paymentLink: 'https://pay.anotaipersonal.app/link/chg-2'
+          },
+          {
+            id: 'chg-3',
+            studentId: 'alu-3',
+            studentName: 'Marina Duarte',
+            plan: 'Cobrança Por Aula — Sessão 11:00',
+            amount: 150,
+            dueDate: '05/12/2026',
+            dueMonth: '2026-12',
+            paidMonth: '',
+            status: 'A vencer',
+            category: 'A Vencer',
+            paymentMethod: 'Cartão',
+            paidAt: '',
+            remindersSent: 0,
+            paymentLink: 'https://pay.anotaipersonal.app/link/chg-3'
+          },
+          {
+            id: 'chg-4',
+            studentId: 'alu-2',
+            studentName: 'Lucas Menezes',
+            plan: 'Falta Cobrada — Sessão Novembro',
+            amount: 550,
+            dueDate: '25/11/2026',
+            dueMonth: '2026-11',
+            paidMonth: '',
+            status: 'Atrasado',
+            category: 'Falta Cobrada',
+            paymentMethod: 'Pix',
+            paidAt: '',
+            remindersSent: 1,
+            paymentLink: 'https://pay.anotaipersonal.app/link/chg-4'
+          }
+        ]
+      };
+    }
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createSeedState();
+        return Object.assign({}, createSeedState(), JSON.parse(raw));
+      } catch (err) {
+        return createSeedState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        // Ignora erro de armazenamento local
+      }
+    }
+
+    function currentTimeShort() {
+      return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function formatBRL(val) {
+      return Number(val || 0).toLocaleString('pt-BR', {
+        style: 'currency',
+        currency: 'BRL'
+      });
+    }
+
+    function formatMonthLabel(ym) {
+      if (!ym || ym === 'ALL') return 'Todos os períodos';
+      const parts = ym.split('-');
+      const months = [
+        'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+        'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'
+      ];
+      const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
+      return months[mIdx] + ' de ' + parts[0];
+    }
+
+    function applyAction(origin, description, fn, cloudOp) {
+      fn();
+      const stamp = 'Hoje, ' + currentTimeShort();
+      if (!state.isOnline || !state.cloudUser) {
+        state.syncQueue.unshift({
+          id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          time: stamp,
+          origin: origin,
+          text: description,
+          cloudOp: cloudOp || null
+        });
+      } else {
+        state.lastSyncAt = stamp;
+        state.syncLogs.unshift({
+          id: 'l-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          time: stamp,
+          origin: origin,
+          text: description
+        });
+        state.syncLogs = state.syncLogs.slice(0, 25);
+        if (cloudOp && window.AnotaiCloud) {
+          window.AnotaiCloud.dispatchCloudOperation(cloudOp).catch(function (err) {
+            console.warn('Erro ao enviar operação ao Supabase, movendo para fila:', err);
+            state.syncQueue.unshift({
+              id: 'q-' + Date.now(),
+              time: stamp,
+              origin: origin,
+              text: description,
+              cloudOp: cloudOp
+            });
+            saveState();
+            renderApp();
+          });
+        }
+      }
+      saveState();
+      renderApp();
+    }
+
+    function toggleTheme() {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      saveState();
+      renderApp();
+    }
+
+    function toggleConnection() {
+      state.isOnline = !state.isOnline;
+      saveState();
+      renderApp();
+    }
+
+    function syncNow() {
+      if (!state.isOnline) {
+        alert('Você está em Modo Offline. Clique em "Modo Offline" para voltar para Online e sincronizar.');
+        return;
+      }
+      const stamp = 'Hoje, ' + currentTimeShort();
+      const pending = state.syncQueue.slice();
+      if (pending.length > 0) {
+        state.syncQueue = [];
+        pending.reverse().forEach(function (item) {
+          state.syncLogs.unshift({
+            id: 'l-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+            time: stamp,
+            origin: item.origin,
+            text: '[Fila sincronizada] ' + item.text
+          });
+        });
+      } else {
+        state.syncLogs.unshift({
+          id: 'l-' + Date.now(),
+          time: stamp,
+          origin: 'Personal',
+          text: 'Sincronização bilateral verificada com o Tá Pago.'
+        });
+      }
+      state.lastSyncAt = stamp;
+      state.syncLogs = state.syncLogs.slice(0, 25);
+      saveState();
+
+      if (state.cloudUser && window.AnotaiCloud) {
+        (async function flushAndPull() {
+          for (let i = 0; i < pending.length; i++) {
+            if (pending[i].cloudOp) {
+              try {
+                await window.AnotaiCloud.dispatchCloudOperation(pending[i].cloudOp);
+              } catch (e) {
+                console.warn('Falha ao reenviar item da fila:', e);
+              }
+            }
+          }
+          await hydrateFromSupabase();
+        })();
+      } else {
+        renderApp();
+      }
+    }
+
+    function setTab(tab) {
+      state.activeTab = tab;
+      saveState();
+      renderApp();
+    }
+
+    function toggleStudentSidebar() {
+      state.studentSidebarCollapsed = !state.studentSidebarCollapsed;
+      saveState();
+      renderApp();
+    }
+
+    function resolveReview(reviewId, mode) {
+      const revPreview = state.pendingReviews.find(function (r) { return r.id === reviewId; });
+      const stPreview = revPreview ? state.students.find(function (s) { return s.id === revPreview.studentId; }) : null;
+      const cloudOp = revPreview ? {
+        type: 'resolve_review',
+        reviewLogId: revPreview.id,
+        mode: mode,
+        templateId: stPreview ? stPreview.templateId : null,
+        exercises: stPreview ? stPreview.exercises : null
+      } : null;
+
+      applyAction('Personal', mode === 'update_future' ? 'Revisão aceita e aplicada aos próximos treinos' : 'Revisão aceita apenas para o dia', function () {
+        const revIndex = state.pendingReviews.findIndex(function (r) { return r.id === reviewId; });
+        if (revIndex === -1) return;
+        const rev = state.pendingReviews[revIndex];
+        const st = state.students.find(function (s) { return s.id === rev.studentId; });
+
+        if (st && mode === 'update_future') {
+          const ex = st.exercises.find(function (e) { return e.id === rev.exerciseId; });
+          if (ex) {
+            if (rev.newExerciseName) ex.name = rev.newExerciseName;
+            if (rev.newLoadKg) ex.loadKg = Number(rev.newLoadKg);
+            if (rev.newSets) ex.sets = Number(rev.newSets);
+            if (rev.newReps) ex.reps = rev.newReps;
+            if (ex.setBySetEnabled && ex.setEntries && ex.setEntries.length && rev.newLoadKg) {
+              ex.setEntries[ex.setEntries.length - 1].weightKg = Number(rev.newLoadKg);
+            }
+            ex.lastOrigin = 'Personal';
+            ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+          }
+        }
+
+        state.pendingReviews.splice(revIndex, 1);
+        if (st && !state.pendingReviews.some(function (r) { return r.studentId === st.id; })) {
+          st.unreadStudentWorkout = false;
+        }
+        if (cloudOp && st) {
+          cloudOp.exercises = st.exercises;
+        }
+      }, cloudOp);
+    }
+
+    function triggerAgendaChargeIcon(agendaId) {
+      const item = state.agenda.find(function (a) { return a.id === agendaId; });
+      if (!item) return;
+      const st = state.students.find(function (s) { return s.id === item.studentId; });
+      const val = st && st.billingConfig ? Number(st.billingConfig.lessonPrice) || 140 : 140;
+
+      applyAction('Personal', 'Link de cobrança por aula gerado para ' + (st ? st.name : 'Aluno'), function () {
+        item.billingReady = false;
+        const newId = 'chg-' + Date.now();
+        state.charges.unshift({
+          id: newId,
+          studentId: st ? st.id : 'alu-1',
+          studentName: st ? st.name : 'Aluno',
+          plan: 'Cobrança Por Aula (' + item.status + ') — ' + item.time,
+          amount: val,
+          dueDate: '05/12/2026',
+          dueMonth: '2026-12',
+          paidMonth: '',
+          status: 'A vencer',
+          category: item.status === 'Falta Cobrada' ? 'Falta Cobrada' : 'A Vencer',
+          paymentMethod: 'Pix',
+          paidAt: '',
+          remindersSent: 0,
+          paymentLink: 'https://pay.anotaipersonal.app/link/' + newId
+        });
+        state.selectedChargeId = newId;
+      });
+      setTab('financeiro');
+    }
+
+    function getExerciseMetrics(ex) {
+      if (ex.setBySetEnabled && Array.isArray(ex.setEntries) && ex.setEntries.length > 0) {
+        const totalVol = ex.setEntries.reduce(function (sum, s) {
+          return sum + (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
+        }, 0);
+        const peakLoad = Math.max.apply(null, ex.setEntries.map(function (s) {
+          return Number(s.weightKg) || 0;
+        }));
+        const chainText = ex.setEntries.map(function (s) {
+          return 'S' + s.setNumber + ': ' + s.weightKg + 'kg×' + s.reps;
+        }).join(' → ');
+        const avgRpe = (
+          ex.setEntries.reduce(function (sum, s) { return sum + (Number(s.rpe) || 0); }, 0) / ex.setEntries.length
+        ).toFixed(1);
+        return {
+          volumeKg: Math.round(totalVol),
+          peakLoadKg: peakLoad,
+          avgRpe: Number(avgRpe),
+          summaryText: ex.setEntries.length + ' séries (' + chainText + ')'
+        };
+      }
+      const s = Number(ex.sets) || 3;
+      const r = parseInt(String(ex.reps).split('-').pop(), 10) || 10;
+      const w = Number(ex.loadKg) || 0;
+      return {
+        volumeKg: Math.round(s * r * w),
+        peakLoadKg: w,
+        avgRpe: Number(ex.rpe) || 7.5,
+        summaryText: s + ' séries × ' + ex.reps + ' reps @ ' + w + ' kg'
+      };
+    }
+
+    function getStudentFatigueReadout(student) {
+      const metricId = student.fatigueMetric || 'volume_semanal';
+      const exMetrics = (student.exercises || []).map(getExerciseMetrics);
+      const totalVolume = exMetrics.reduce(function (a, b) { return a + b.volumeKg; }, 0);
+      const maxRpe = exMetrics.length ? Math.max.apply(null, exMetrics.map(function (m) { return m.avgRpe; })) : 7.0;
+      const cardioMin = (student.cardioWorkouts || []).reduce(function (a, c) { return a + (Number(c.durationMin) || 0); }, 0);
+      const cardioSrpe = (student.cardioWorkouts || []).reduce(function (a, c) {
+        return a + (Number(c.durationMin) || 0) * (Number(c.rpe) || 7);
+      }, 0);
+      const strengthSrpe = (student.workoutLogs || []).reduce(function (a, l) {
+        return a + (Number(l.durationMin) || 45) * (Number(l.sessionRpe) || 8);
+      }, 0);
+
+      if (metricId === 'volume_semanal') {
+        return {
+          headline: totalVolume.toLocaleString('pt-BR') + ' kg·reps',
+          pct: Math.min(100, Math.max(12, Math.round((totalVolume / 9000) * 100))),
+          detail: 'Soma do volume de força (inclui série a série) + ' + cardioMin + ' min de cardio.'
+        };
+      }
+      if (metricId === 'rpe') {
+        return {
+          headline: 'PSE Pico ' + maxRpe + ' / 10',
+          pct: Math.min(100, Math.max(15, Math.round((maxRpe / 10) * 100))),
+          detail: 'Monitora percepção subjetiva de esforço e proximidade da falha.'
+        };
+      }
+      if (metricId === 'srpe') {
+        const totalUa = Math.round(strengthSrpe + cardioSrpe);
+        return {
+          headline: totalUa.toLocaleString('pt-BR') + ' UA (sRPE)',
+          pct: Math.min(100, Math.max(15, Math.round((totalUa / 2500) * 100))),
+          detail: 'Carga interna combinada (duração × PSE) de força e cardio (' + cardioMin + ' min).'
+        };
+      }
+      if (metricId === 'queda_carga') {
+        return {
+          headline: 'Carga Estável / Progressiva',
+          pct: 34,
+          detail: 'Comparação entre carga atual e referência anterior sem queda crítica.'
+        };
+      }
+      return {
+        headline: ((student.exercises || []).length + (student.cardioWorkouts || []).length) + ' estímulos ativos',
+        pct: 62,
+        detail: 'Frequência semanal e janela de recuperação entre sessões.'
+      };
+    }
+
+    function renderTopHeader() {
+      const pendingCount = state.syncQueue.length;
+      const reviewCount = state.pendingReviews.length;
+      const navItems = [
+        { id: 'hoje', label: 'Hoje / Agenda', badge: state.agenda.length },
+        { id: 'alunos', label: 'Alunos & Fichas', badge: reviewCount || state.students.length },
+        { id: 'financeiro', label: 'Financeiro', badge: null },
+        { id: 'comercial', label: 'Sync & Comercial', badge: null }
+      ];
+
+      return [
+        '<header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-20">',
+        '  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">',
+        '    <div class="flex items-center gap-3">',
+        '      <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-brand-600 to-violet-600 text-white font-extrabold text-base flex items-center justify-center shadow-sm">AP</div>',
+        '      <div>',
+        '        <div class="flex items-center gap-2 flex-wrap">',
+        '          <h1 class="text-lg sm:text-xl font-extrabold tracking-tight">Anotaí Personal</h1>',
+        '          <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400 border border-pago-500/25">Tá Pago Bilateral</span>',
+        '        </div>',
+        '        <p class="text-xs text-slate-500 dark:text-slate-400">Gestão, anamnese, bioimpedância, cardio &amp; telemetria • Sync: ' + state.lastSyncAt + '</p>',
+        '      </div>',
+        '    </div>',
+        '    <div class="flex items-center gap-2 flex-wrap">',
+        '      <span class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border ' + (state.isOnline ? 'bg-pago-50 text-pago-700 border-pago-500/30 dark:bg-pago-500/15 dark:text-pago-400' : 'bg-rose-50 text-rose-700 border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-400') + '">',
+        '        <span class="w-2 h-2 rounded-full ' + (state.isOnline ? 'bg-pago-500' : 'bg-rose-500') + '"></span>',
+        '        ' + (state.isOnline ? 'Online' : 'Offline'),
+        '      </span>',
+        '      <button onclick="toggleConnection()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.isOnline ? 'Modo Offline' : 'Voltar Online') + '</button>',
+        '      <button onclick="syncNow()" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 border border-brand-500/25 hover:bg-brand-100 transition">Sincronizar Agora (' + pendingCount + ')</button>',
+        '      <button onclick="toggleTheme()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.theme === 'dark' ? '☀️ Claro' : '🌙 Escuro') + '</button>
+      ' + (state.cloudUser ? '<button onclick="handleCloudLogout()" class="text-xs font-bold px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition">Sair</button>' : '<button onclick="state.demoBypass=false; renderApp();" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition">Entrar / Nuvem</button>') + '',
+        '    </div>',
+        '  </div>',
+        '  <div class="max-w-7xl mx-auto px-4 sm:px-6 pb-3 flex items-center gap-1.5 overflow-x-auto">',
+        navItems.map(function (t) {
+          const active = state.activeTab === t.id;
+          return '<button onclick="setTab(\'' + t.id + '\')" class="px-4 py-2 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition ' + (active ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800') + '">' +
+            '<span>' + t.label + '</span>' +
+            (t.badge !== null ? '<span class="text-xs px-2 py-0.5 rounded-full ' + (active ? 'bg-white/20 text-white' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300') + '">' + t.badge + '</span>' : '') +
+          '</button>';
+        }).join(''),
+        '  </div>',
+        '</header>'
+      ].join('\n');
+    }
+
+    function agendaStatusBadgeClass(status) {
+      if (status === 'Concluído' || status === 'Confirmado') {
+        return 'bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400';
+      }
+      if (status === 'Falta Cobrada' || status === 'Cancelada pelo Personal') {
+        return 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400';
+      }
+      if (status === 'Falta Justificada' || status === 'Remarcado' || status === 'Pendente Revisão') {
+        return 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400';
+      }
+      return 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+    }
+
+    function changeAgendaStatus(agendaId, newStatus) {
+      applyAction('Personal', 'Status da agenda alterado para "' + newStatus + '"', function () {
+        const item = state.agenda.find(function (a) { return a.id === agendaId; });
+        if (!item) return;
+        item.status = newStatus;
+
+        const student = state.students.find(function (s) { return s.id === item.studentId; });
+        const bCfg = student && student.billingConfig ? student.billingConfig : { model: 'mensal', packageRemainingLessons: 5, alertThreshold: 2 };
+
+        const isChargeable = (newStatus === 'Falta Cobrada') || (bCfg.model === 'por_aula' && (newStatus === 'Concluído' || newStatus === 'Falta Cobrada'));
+        item.billingReady = !!isChargeable;
+
+        if (bCfg.model === 'pacote' && (newStatus === 'Concluído' || newStatus === 'Falta Cobrada')) {
+          bCfg.packageRemainingLessons = Math.max(0, (Number(bCfg.packageRemainingLessons) || 0) - 1);
+        }
+
+        if (newStatus === 'Falta Cobrada' && student) {
+          const alreadyCreated = state.charges.some(function (c) {
+            return c.studentId === student.id && c.category === 'Falta Cobrada' && c.plan.indexOf(item.time) !== -1;
+          });
+          if (!alreadyCreated) {
+            const newId = 'chg-' + Date.now();
+            state.charges.unshift({
+              id: newId,
+              studentId: student.id,
+              studentName: student.name,
+              plan: 'Falta Cobrada — Sessão ' + item.time,
+              amount: Number(bCfg.lessonPrice) || 140,
+              dueDate: '05/12/2026',
+              dueMonth: '2026-12',
+              paidMonth: '',
+              status: 'Atrasado',
+              category: 'Falta Cobrada',
+              paymentMethod: 'Pix',
+              paidAt: '',
+              remindersSent: 0,
+              paymentLink: 'https://pay.anotaipersonal.app/link/' + newId
+            });
+            state.selectedChargeId = newId;
+          }
+        }
+      });
+    }
+
+    function renderAgendaTab() {
+      const counts = {};
+      AGENDA_STATUS_LIST.forEach(function (st) {
+        counts[st] = state.agenda.filter(function (a) { return a.status === st; }).length;
+      });
+
+      const agendaRows = state.agenda.map(function (item) {
+        const st = state.students.find(function (s) { return s.id === item.studentId; }) || { name: 'Aluno' };
+        const originCls = item.origin === 'Aluno / Tá Pago'
+          ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
+          : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+        const opts = AGENDA_STATUS_LIST.map(function (opt) {
+          return '<option value="' + opt + '"' + (item.status === opt ? ' selected' : '') + '>' + opt + '</option>';
+        }).join('');
+
+        return [
+          '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-3">',
+          '  <div>',
+          '    <div class="flex items-center gap-2 flex-wrap">',
+          '      <span class="font-extrabold text-sm">' + item.time + '</span>',
+          '      <span class="font-bold text-sm">' + st.name + '</span>',
+          '      <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ' + agendaStatusBadgeClass(item.status) + '">' + item.status + '</span>',
+          '      <span class="text-xs font-semibold px-2 py-0.5 rounded-full ' + originCls + '">' + item.origin + '</span>',
+          (item.billingReady ? '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-pago-100 text-pago-800 dark:bg-pago-500/20 dark:text-pago-300">Pronto p/ Cobrar</span>' : ''),
+          '    </div>',
+          '    <div class="text-xs text-slate-600 dark:text-slate-300 mt-1">' + item.title + '</div>',
+          item.notes ? '<div class="text-xs text-slate-500 mt-0.5">' + item.notes + '</div>' : '',
+          '  </div>',
+          '  <div class="flex items-center gap-2 flex-wrap">',
+          (item.billingReady ? '<button onclick="triggerAgendaChargeIcon(\'' + item.id + '\')" title="Gerar cobrança e link de pagamento" class="px-3 py-2 rounded-xl bg-pago-600 hover:bg-pago-700 text-white text-xs font-bold shadow-sm">💳 Cobrar Aula</button>' : ''),
+          '    <select onchange="changeAgendaStatus(\'' + item.id + '\', this.value)" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">' + opts + '</select>',
+          '  </div>',
+          '</div>'
+        ].join('\n');
+      }).join('\n');
+
+      return [
+        '<div class="space-y-4">',
+        '  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Agendados / Confirmados</div>',
+        '      <div class="text-2xl font-extrabold text-brand-600 dark:text-brand-400 mt-1">' + ((counts['Agendado'] || 0) + (counts['Confirmado'] || 0)) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">Sessões previstas no dia</div>',
+        '    </div>',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Concluídos</div>',
+        '      <div class="text-2xl font-extrabold text-pago-600 dark:text-pago-400 mt-1">' + (counts['Concluído'] || 0) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">Presencial e/ou Tá Pago</div>',
+        '    </div>',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Falta Cobrada / Cancelada Personal</div>',
+        '      <div class="text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-1">' + ((counts['Falta Cobrada'] || 0) + (counts['Cancelada pelo Personal'] || 0)) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">' + (counts['Falta Cobrada'] || 0) + ' falta cobrada • ' + (counts['Cancelada pelo Personal'] || 0) + ' cancelada personal</div>',
+        '    </div>',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Falta Justificada / Remarcado</div>',
+        '      <div class="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">' + ((counts['Falta Justificada'] || 0) + (counts['Remarcado'] || 0)) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">' + (counts['Falta Justificada'] || 0) + ' justificada • ' + (counts['Remarcado'] || 0) + ' remarcado</div>',
+        '    </div>',
+        '  </div>',
+        '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '    <div class="mb-4">',
+        '      <h2 class="text-lg font-extrabold">Agenda do Dia (Status Anotaí)</h2>',
+        '      <p class="text-xs text-slate-500 dark:text-slate-400">Para alunos "Por Aula", alterar status para Concluído ou Falta Cobrada libera o botão rápido de cobrança com link de pagamento.</p>',
+        '    </div>',
+        '    <div class="space-y-3">' + agendaRows + '</div>',
+        '  </div>',
+        '</div>'
+      ].join('\n');
+    }
+
+    function updateStudentBillingRule(studentId, field, value) {
+      const colMap = {
+        model: 'billing_model',
+        lessonPrice: 'lesson_price',
+        monthlyPrice: 'monthly_price',
+        dueDay: 'due_day',
+        closingDaysBefore: 'closing_days_before',
+        packageRemainingLessons: 'package_remaining',
+        alertThreshold: 'package_alert_threshold'
+      };
+      const dbFields = {};
+      if (colMap[field]) dbFields[colMap[field]] = field === 'model' ? value : Number(value);
+
+      applyAction('Personal', 'Regra de cobrança atualizada (' + field + ')', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        if (!st) return;
+        st.billingConfig = st.billingConfig || {};
+        if (field === 'model') {
+          st.billingConfig.model = value;
+        } else {
+          st.billingConfig[field] = Number(value);
+        }
+      }, Object.keys(dbFields).length ? { type: 'update_link_config', linkId: studentId, fields: dbFields } : null);
+    }
+
+    function generateBillingFromRule(studentId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      const cfg = st.billingConfig || {};
+      const model = cfg.model || 'mensal';
+
+      let planTitle = '';
+      let amount = 0;
+
+      if (model === 'por_aula') {
+        amount = Number(cfg.lessonPrice) || 140;
+        planTitle = 'Cobrança Por Aula (' + formatBRL(amount) + '/aula)';
+      } else if (model === 'pacote') {
+        amount = Number(cfg.packagePrice) || 1100;
+        planTitle = 'Renovação de Pacote (' + (cfg.packageTotalLessons || 10) + ' aulas • restam ' + (cfg.packageRemainingLessons || 0) + ')';
+      } else {
+        amount = Number(cfg.monthlyPrice) || 680;
+        planTitle = 'Mensalidade (Venc. dia ' + (cfg.dueDay || 10) + ' • Fechamento ' + (cfg.closingDaysBefore || 5) + 'd antes)';
+      }
+
+      applyAction('Personal', 'Cobrança e link gerados para ' + st.name, function () {
+        const newId = 'chg-' + Date.now();
+        state.charges.unshift({
+          id: newId,
+          studentId: st.id,
+          studentName: st.name,
+          plan: planTitle,
+          amount: amount,
+          dueDate: String(cfg.dueDay || 10).padStart(2, '0') + '/12/2026',
+          dueMonth: state.financePeriod === 'ALL' ? '2026-12' : state.financePeriod,
+          paidMonth: '',
+          status: 'A vencer',
+          category: 'A Vencer',
+          paymentMethod: 'Pix',
+          paidAt: '',
+          remindersSent: 0,
+          paymentLink: cfg.autoPaymentLink || ('https://pay.anotaipersonal.app/link/' + newId)
+        });
+        state.selectedChargeId = newId;
+      });
+    }
+
+    function setFinancePeriod(period) {
+      state.financePeriod = period;
+      saveState();
+      renderApp();
+    }
+
+    function setFinanceCardFilter(cardId) {
+      state.financeCardFilter = (state.financeCardFilter === cardId && cardId !== 'TODOS') ? 'TODOS' : cardId;
+      saveState();
+      renderApp();
+    }
+
+    function selectCharge(id) {
+      state.selectedChargeId = id;
+      saveState();
+      renderApp();
+    }
+
+    function changeChargeMethod(id, method) {
+      applyAction('Personal', 'Método de pagamento alterado para ' + method, function () {
+        const ch = state.charges.find(function (c) { return c.id === id; });
+        if (ch) ch.paymentMethod = method;
+      });
+    }
+
+    function markChargePaid(id) {
+      applyAction('Personal', 'Cobrança marcada como Pago', function () {
+        const ch = state.charges.find(function (c) { return c.id === id; });
+        if (ch) {
+          ch.status = 'Pago';
+          ch.category = 'Recebido';
+          ch.paidAt = '01/12/2026';
+          ch.paidMonth = state.financePeriod === 'ALL' ? '2026-12' : state.financePeriod;
+        }
+      });
+    }
+
+    function sendWhatsappReminder(id) {
+      const ch = state.charges.find(function (c) { return c.id === id; });
+      if (!ch) return;
+      state.selectedChargeId = id;
+      applyAction('Personal', 'Lembrete e link de pagamento enviados para ' + ch.studentName, function () {
+        ch.remindersSent = (Number(ch.remindersSent) || 0) + 1;
+      });
+      const firstName = ch.studentName.split(' ')[0];
+      const link = ch.paymentLink || ('https://pay.anotaipersonal.app/link/' + ch.id);
+      const text = 'Olá ' + firstName + '! Segue o lembrete da sua cobrança (' + ch.plan + '):\n• Valor: ' + formatBRL(ch.amount) + '\n• Vencimento: ' + ch.dueDate + '\n• Link de pagamento: ' + link;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text);
+      }
+      alert('Mensagem e link copiados para a área de transferência:\n\n' + text);
+    }
+
+    function copyPaymentLink(link) {
+      if (!link) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link);
+      }
+      alert('Link de pagamento copiado:\n' + link);
+    }
+
+    function openChargeEditor(id) {
+      state.editingChargeId = id || 'NEW';
+      saveState();
+      renderApp();
+    }
+
+    function submitChargeForm(e) {
+      e.preventDefault();
+      const studentName = document.getElementById('chStudentName').value.trim();
+      const plan = document.getElementById('chPlan').value.trim();
+      const dueDate = document.getElementById('chDueDate').value.trim();
+      const dueMonth = document.getElementById('chDueMonth').value;
+      const amount = parseFloat(document.getElementById('chAmount').value) || 0;
+      const status = document.getElementById('chStatus').value;
+      const category = document.getElementById('chCategory').value;
+      const paymentMethod = document.getElementById('chMethod').value;
+
+      applyAction('Personal', 'Cobrança salva para ' + studentName, function () {
+        if (state.editingChargeId && state.editingChargeId !== 'NEW') {
+          const target = state.charges.find(function (c) { return c.id === state.editingChargeId; });
+          if (target) {
+            target.studentName = studentName;
+            target.plan = plan;
+            target.dueDate = dueDate;
+            target.dueMonth = dueMonth;
+            target.amount = amount;
+            target.status = status;
+            target.category = category;
+            target.paymentMethod = paymentMethod;
+            if (status === 'Pago' && !target.paidMonth) {
+              target.paidMonth = dueMonth;
+            }
+          }
+        } else {
+          const newId = 'chg-' + Date.now();
+          state.charges.unshift({
+            id: newId,
+            studentId: 'alu-1',
+            studentName: studentName,
+            plan: plan,
+            amount: amount,
+            dueDate: dueDate,
+            dueMonth: dueMonth,
+            paidMonth: status === 'Pago' ? dueMonth : '',
+            status: status,
+            category: category,
+            paymentMethod: paymentMethod,
+            paidAt: status === 'Pago' ? '01/12/2026' : '',
+            remindersSent: 0,
+            paymentLink: 'https://pay.anotaipersonal.app/link/' + newId
+          });
+          state.selectedChargeId = newId;
+        }
+        state.editingChargeId = null;
+      });
+    }
+
+    function computePsiFinanceBuckets() {
+      const p = state.financePeriod;
+      const isAll = p === 'ALL';
+
+      const inPeriod = state.charges.filter(function (c) {
+        return isAll ? true : c.dueMonth === p;
+      });
+
+      const totalPrevistoList = inPeriod;
+      const receitasPagasList = inPeriod.filter(function (c) {
+        return c.status === 'Pago';
+      });
+      const receitasAVencerList = inPeriod.filter(function (c) {
+        return c.status === 'A vencer';
+      });
+      const receitasVencidasList = inPeriod.filter(function (c) {
+        return c.status === 'Atrasado';
+      });
+      const outrosPeriodosList = state.charges.filter(function (c) {
+        if (isAll) return c.status === 'Pago' && c.paidMonth && c.paidMonth !== c.dueMonth;
+        return c.status === 'Pago' && c.dueMonth !== p && c.paidMonth === p;
+      });
+      const vencidasAnterioresList = state.charges.filter(function (c) {
+        if (isAll) return c.status === 'Atrasado';
+        return c.status === 'Atrasado' && c.dueMonth !== p;
+      });
+
+      const sumFn = function (arr) {
+        return arr.reduce(function (acc, item) { return acc + (Number(item.amount) || 0); }, 0);
+      };
+
+      const totalPrevisto = sumFn(totalPrevistoList);
+      const activeStudentsCount = state.students.length || 1;
+      const ticketMedio = totalPrevisto / activeStudentsCount;
+
+      return {
+        TOTAL_PREVISTO: { amount: totalPrevisto, items: totalPrevistoList, count: totalPrevistoList.length },
+        RECEITAS_PAGAS: { amount: sumFn(receitasPagasList), items: receitasPagasList, count: receitasPagasList.length },
+        RECEITAS_A_VENCER: { amount: sumFn(receitasAVencerList), items: receitasAVencerList, count: receitasAVencerList.length },
+        RECEITAS_VENCIDAS: { amount: sumFn(receitasVencidasList), items: receitasVencidasList, count: receitasVencidasList.length },
+        OUTROS_PERIODOS: { amount: sumFn(outrosPeriodosList), items: outrosPeriodosList, count: outrosPeriodosList.length },
+        VENCIDAS_ANTERIORES: { amount: sumFn(vencidasAnterioresList), items: vencidasAnterioresList, count: vencidasAnterioresList.length },
+        TICKET_MEDIO: { amount: ticketMedio, items: totalPrevistoList, count: activeStudentsCount }
+      };
+    }
+
+    function renderFinanceiroTab() {
+      const buckets = computePsiFinanceBuckets();
+      const periodText = formatMonthLabel(state.financePeriod);
+
+      const packageAlerts = state.students.filter(function (st) {
+        const cfg = st.billingConfig;
+        return cfg && cfg.model === 'pacote' && Number(cfg.packageRemainingLessons) <= Number(cfg.alertThreshold || 0);
+      });
+
+      let baseList = state.charges;
+      if (state.financeCardFilter !== 'TODOS' && buckets[state.financeCardFilter]) {
+        baseList = buckets[state.financeCardFilter].items;
+      } else if (state.financePeriod !== 'ALL') {
+        baseList = state.charges.filter(function (c) {
+          return c.dueMonth === state.financePeriod || c.paidMonth === state.financePeriod || c.status === 'Atrasado';
+        });
+      }
+
+      const q = (state.financeSearch || '').toLowerCase().trim();
+      const filteredCharges = baseList.filter(function (c) {
+        return !q ||
+          c.studentName.toLowerCase().indexOf(q) !== -1 ||
+          c.plan.toLowerCase().indexOf(q) !== -1 ||
+          c.category.toLowerCase().indexOf(q) !== -1;
+      });
+
+      const activeCharge = state.charges.find(function (c) { return c.id === state.selectedChargeId; }) || filteredCharges[0] || state.charges[0];
+      const editingCharge = (state.editingChargeId && state.editingChargeId !== 'NEW')
+        ? state.charges.find(function (c) { return c.id === state.editingChargeId; })
+        : null;
+
+      function psiCardStyle(cardId, tone) {
+        const selected = state.financeCardFilter === cardId;
+        const map = {
+          slate: {
+            box: 'bg-slate-50/70 dark:bg-slate-900 border-slate-200 dark:border-slate-800',
+            title: 'text-slate-600 dark:text-slate-300',
+            val: 'text-slate-900 dark:text-white',
+            badge: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+          },
+          emerald: {
+            box: 'bg-emerald-50/50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30',
+            title: 'text-slate-700 dark:text-slate-200',
+            val: 'text-emerald-700 dark:text-emerald-400',
+            badge: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+          },
+          rose: {
+            box: 'bg-rose-50/45 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30',
+            title: 'text-slate-700 dark:text-slate-200',
+            val: 'text-rose-700 dark:text-rose-400',
+            badge: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+          },
+          amber: {
+            box: 'bg-amber-50/60 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/30',
+            title: 'text-amber-800 dark:text-amber-300',
+            val: 'text-amber-800 dark:text-amber-300',
+            badge: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+          },
+          teal: {
+            box: 'bg-teal-50/55 dark:bg-teal-500/10 border-teal-200 dark:border-teal-500/30',
+            title: 'text-teal-900 dark:text-teal-300',
+            val: 'text-teal-800 dark:text-teal-300',
+            badge: 'bg-teal-100 text-teal-800 dark:bg-teal-500/20 dark:text-teal-300'
+          },
+          red: {
+            box: 'bg-red-50/50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30',
+            title: 'text-red-800 dark:text-red-300',
+            val: 'text-red-700 dark:text-red-400',
+            badge: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+          },
+          indigo: {
+            box: 'bg-indigo-50/60 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/30',
+            title: 'text-indigo-800 dark:text-indigo-300',
+            val: 'text-indigo-700 dark:text-indigo-300',
+            badge: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300'
+          }
+        };
+        const st = map[tone] || map.slate;
+        return {
+          box: st.box + (selected ? ' ring-2 ring-brand-600 border-brand-600' : ' hover:shadow-md'),
+          title: st.title,
+          val: st.val,
+          badge: st.badge
+        };
+      }
+
+      const topRowCards = FINANCE_CARDS_CONFIG.slice(0, 3).map(function (cfg) {
+        const b = buckets[cfg.id];
+        const st = psiCardStyle(cfg.id, cfg.tone);
+        const subText = cfg.id === 'TOTAL_PREVISTO'
+          ? 'Cobranças de ' + periodText + ' (' + b.count + ' lançamento(s))'
+          : cfg.sub;
+        return [
+          '<button onclick="setFinanceCardFilter(\'' + cfg.id + '\')" class="text-left rounded-2xl p-5 border transition ' + st.box + '">',
+          '  <div class="flex items-center gap-4">',
+          '    <div class="w-11 h-11 rounded-full flex items-center justify-center font-extrabold text-base shrink-0 ' + st.badge + '">' + cfg.icon + '</div>',
+          '    <div>',
+          '      <div class="text-xs font-semibold ' + st.title + '">' + cfg.label + '</div>',
+          '      <div class="text-2xl font-extrabold tracking-tight mt-0.5 ' + st.val + '">' + formatBRL(b.amount) + '</div>',
+          '      <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">' + subText + '</div>',
+          '    </div>',
+          '  </div>',
+          '</button>'
+        ].join('\n');
+      }).join('\n');
+
+      const bottomRowCards = FINANCE_CARDS_CONFIG.slice(3).map(function (cfg) {
+        const b = buckets[cfg.id];
+        const st = psiCardStyle(cfg.id, cfg.tone);
+        const subText = cfg.id === 'TICKET_MEDIO'
+          ? 'Média por aluno ativo (' + b.count + ' aluno(s))'
+          : cfg.sub;
+        return [
+          '<button onclick="setFinanceCardFilter(\'' + cfg.id + '\')" class="text-left rounded-2xl p-5 border transition ' + st.box + '">',
+          '  <div class="text-[11px] font-extrabold tracking-wide uppercase ' + st.title + '">' + cfg.label + '</div>',
+          '  <div class="text-2xl font-extrabold tracking-tight mt-1.5 ' + st.val + '">' + formatBRL(b.amount) + '</div>',
+          '  <div class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-snug">' + subText + '</div>',
+          '</button>'
+        ].join('\n');
+      }).join('\n');
+
+      const activeFilterLabel = state.financeCardFilter === 'TODOS'
+        ? 'Todas do período (' + periodText + ')'
+        : (FINANCE_CARDS_CONFIG.find(function (x) { return x.id === state.financeCardFilter; }) || {}).label;
+
+      const chargeCards = filteredCharges.length === 0
+        ? '<div class="p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">Nenhuma receita encontrada neste filtro.</div>'
+        : filteredCharges.map(function (ch) {
+            const isSelected = activeCharge && activeCharge.id === ch.id;
+            const badgeStyle = ch.status === 'Pago'
+              ? 'bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400'
+              : (ch.status === 'Atrasado'
+                ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400'
+                : 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400');
+
+            return [
+              '<div onclick="selectCharge(\'' + ch.id + '\')" class="rounded-2xl p-4 border transition cursor-pointer flex flex-wrap items-center justify-between gap-3 ' + (isSelected ? 'border-brand-500 bg-brand-50/40 dark:bg-brand-500/10' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700') + '">',
+              '  <div>',
+              '    <div class="flex items-center gap-2 flex-wrap">',
+              '      <span class="font-extrabold text-sm">' + ch.studentName + '</span>',
+              '      <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ' + badgeStyle + '">' + ch.status + '</span>',
+              '      <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">' + ch.paymentMethod + '</span>',
+              '      <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300">' + ch.category + '</span>',
+              '    </div>',
+              '    <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">' + ch.plan + ' • Vencimento: <strong class="text-slate-700 dark:text-slate-200">' + ch.dueDate + '</strong>' + (ch.remindersSent ? ' • <span class="text-amber-600 dark:text-amber-400 font-semibold">' + ch.remindersSent + ' lembrete(s)</span>' : '') + '</div>',
+              '  </div>',
+              '  <div class="flex items-center gap-2 flex-wrap" onclick="event.stopPropagation()">',
+              '    <span class="font-extrabold text-base mr-1">' + formatBRL(ch.amount) + '</span>',
+              '    <button onclick="copyPaymentLink(\'' + (ch.paymentLink || 'https://pay.anotaipersonal.app/link/' + ch.id) + '\')" class="px-3 py-2 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 border border-brand-500/25 text-xs font-bold hover:bg-brand-100 transition">🔗 Link Cobrança</button>',
+              '    <button onclick="sendWhatsappReminder(\'' + ch.id + '\')" class="px-3 py-2 rounded-xl bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400 border border-pago-500/25 text-xs font-bold hover:bg-pago-100 transition">💬 Lembrete WhatsApp</button>',
+              '    <button onclick="openChargeEditor(\'' + ch.id + '\')" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold hover:border-brand-500 transition">Editar</button>',
+              '    <select onchange="changeChargeMethod(\'' + ch.id + '\', this.value)" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold">',
+              '      <option value="Pix"' + (ch.paymentMethod === 'Pix' ? ' selected' : '') + '>Pix</option>',
+              '      <option value="Cartão"' + (ch.paymentMethod === 'Cartão' ? ' selected' : '') + '>Cartão</option>',
+              '      <option value="Transferência"' + (ch.paymentMethod === 'Transferência' ? ' selected' : '') + '>Transferência</option>',
+              '    </select>',
+              (ch.status !== 'Pago' ? '<button onclick="markChargePaid(\'' + ch.id + '\')" class="px-3.5 py-2 rounded-xl bg-pago-600 hover:bg-pago-700 text-white text-xs font-bold transition">Marcar Pago</button>' : '<span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400">Pago</span>'),
+              '  </div>',
+              '</div>'
+            ].join('\n');
+          }).join('\n');
+
+      const editorHtml = state.editingChargeId ? [
+        '<form onsubmit="submitChargeForm(event)" class="mb-5 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">',
+        '  <div class="text-xs font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400">' + (editingCharge ? 'Editar Cobrança' : 'Nova Cobrança') + '</div>',
+        '  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">',
+        '    <input id="chStudentName" type="text" required placeholder="Nome do aluno" value="' + (editingCharge ? editingCharge.studentName : '') + '" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+        '    <input id="chPlan" type="text" required placeholder="Plano ou descrição" value="' + (editingCharge ? editingCharge.plan : '') + '" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+        '    <input id="chDueDate" type="text" required placeholder="DD/MM/AAAA" value="' + (editingCharge ? editingCharge.dueDate : '10/12/2026') + '" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+        '    <select id="chDueMonth" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">',
+        '      <option value="2026-11"' + (editingCharge && editingCharge.dueMonth === '2026-11' ? ' selected' : '') + '>Novembro 2026</option>',
+        '      <option value="2026-12"' + (!editingCharge || editingCharge.dueMonth === '2026-12' ? ' selected' : '') + '>Dezembro 2026</option>',
+        '      <option value="2027-01"' + (editingCharge && editingCharge.dueMonth === '2027-01' ? ' selected' : '') + '>Janeiro 2027</option>',
+        '    </select>',
+        '    <input id="chAmount" type="number" step="0.01" required placeholder="Valor (R$)" value="' + (editingCharge ? editingCharge.amount : 580) + '" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+        '  </div>',
+        '  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">',
+        '    <select id="chStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">',
+        '      <option value="A vencer"' + (editingCharge && editingCharge.status === 'A vencer' ? ' selected' : '') + '>A vencer</option>',
+        '      <option value="Atrasado"' + (editingCharge && editingCharge.status === 'Atrasado' ? ' selected' : '') + '>Atrasado</option>',
+        '      <option value="Pago"' + (editingCharge && editingCharge.status === 'Pago' ? ' selected' : '') + '>Pago</option>',
+        '    </select>',
+        '    <select id="chCategory" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">',
+        '      <option value="A Vencer"' + (editingCharge && editingCharge.category === 'A Vencer' ? ' selected' : '') + '>A Vencer</option>',
+        '      <option value="Vencido"' + (editingCharge && editingCharge.category === 'Vencido' ? ' selected' : '') + '>Vencido</option>',
+        '      <option value="Recebido"' + (editingCharge && editingCharge.category === 'Recebido' ? ' selected' : '') + '>Recebido</option>',
+        '      <option value="Falta Cobrada"' + (editingCharge && editingCharge.category === 'Falta Cobrada' ? ' selected' : '') + '>Falta Cobrada</option>',
+        '    </select>',
+        '    <select id="chMethod" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">',
+        '      <option value="Pix"' + (editingCharge && editingCharge.paymentMethod === 'Pix' ? ' selected' : '') + '>Pix</option>',
+        '      <option value="Cartão"' + (editingCharge && editingCharge.paymentMethod === 'Cartão' ? ' selected' : '') + '>Cartão</option>',
+        '      <option value="Transferência"' + (editingCharge && editingCharge.paymentMethod === 'Transferência' ? ' selected' : '') + '>Transferência</option>',
+        '    </select>',
+        '  </div>',
+        '  <div class="flex items-center gap-2">',
+        '    <button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">Salvar</button>',
+        '    <button type="button" onclick="state.editingChargeId=null; saveState(); renderApp();" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">Cancelar</button>',
+        '  </div>',
+        '</form>'
+      ].join('\n') : '';
+
+      const previewHtml = activeCharge
+        ? '<div class="mt-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300"><strong class="text-slate-800 dark:text-slate-100">Lembrete &amp; Link automático (' + activeCharge.studentName + '):</strong> Olá ' + activeCharge.studentName.split(' ')[0] + '! Referente a ' + activeCharge.plan + ': ' + formatBRL(activeCharge.amount) + ' (venc. ' + activeCharge.dueDate + ') • Link: <span class="font-semibold text-brand-600 dark:text-brand-400">' + (activeCharge.paymentLink || ('https://pay.anotaipersonal.app/link/' + activeCharge.id)) + '</span></div>'
+        : '';
+
+      const packageAlertHtml = packageAlerts.length > 0
+        ? '<div class="rounded-2xl p-4 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs"><div><strong class="text-amber-900 dark:text-amber-300">Alerta de Pacote de Aulas:</strong> ' + packageAlerts.map(function (s) { return s.name + ' (restam ' + s.billingConfig.packageRemainingLessons + ' aulas • alerta em ' + s.billingConfig.alertThreshold + ')'; }).join(' • ') + '</div><span class="font-bold px-2.5 py-1 rounded-full bg-amber-200/80 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">Renovação Sugerida</span></div>'
+        : '';
+
+      return [
+        '<div class="space-y-4">',
+        packageAlertHtml,
+        '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">',
+        '    <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">',
+        '      <div class="flex items-center gap-2.5 flex-wrap">',
+        '        <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-400">PERÍODO:</span>',
+        '        <select onchange="setFinancePeriod(this.value)" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-bold">',
+        '          <option value="2026-11"' + (state.financePeriod === '2026-11' ? ' selected' : '') + '>novembro de 2026 📅</option>',
+        '          <option value="2026-12"' + (state.financePeriod === '2026-12' ? ' selected' : '') + '>dezembro de 2026 📅</option>',
+        '          <option value="2027-01"' + (state.financePeriod === '2027-01' ? ' selected' : '') + '>janeiro de 2027 📅</option>',
+        '          <option value="ALL"' + (state.financePeriod === 'ALL' ? ' selected' : '') + '>Todos os períodos</option>',
+        '        </select>',
+        '        <button onclick="setFinancePeriod(\'2026-12\')" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-brand-500">Mês Atual</button>',
+        '        <button onclick="setFinancePeriod(\'ALL\'); setFinanceCardFilter(\'TODOS\');" class="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline px-1">Ver todos</button>',
+        '      </div>',
+        '      <div class="flex items-center gap-2">',
+        '        <button onclick="renderApp()" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold hover:border-brand-500">↻ Atualizar</button>',
+        '        <button onclick="openChargeEditor()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition">+ Nova Cobrança</button>',
+        '      </div>',
+        '    </div>',
+        '    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">' + topRowCards + '</div>',
+        '    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">' + bottomRowCards + '</div>',
+        '  </div>',
+        '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">',
+        '      <div>',
+        '        <h2 class="text-base font-extrabold">Lançamentos Financeiros — ' + activeFilterLabel + ' (' + filteredCharges.length + ')</h2>',
+        '        <p class="text-xs text-slate-500 dark:text-slate-400">Clique nos quadros acima para filtrar ou gere links de cobrança automáticos.</p>',
+        '      </div>',
+        '      <div class="flex items-center gap-2 flex-wrap">',
+        '        <input type="text" placeholder="Buscar aluno ou plano..." value="' + state.financeSearch + '" oninput="state.financeSearch=this.value; saveState(); renderApp();" class="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs" />',
+        (state.financeCardFilter !== 'TODOS' ? '<button onclick="setFinanceCardFilter(\'TODOS\')" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Limpar Filtro</button>' : ''),
+        '      </div>',
+        '    </div>',
+        editorHtml,
+        '    <div class="space-y-3">' + chargeCards + '</div>',
+        previewHtml,
+        '  </div>',
+        '</div>'
+      ].join('\n');
+    }
+
+    function toggleSetBySet(studentId, exId) {
+      applyAction('Personal', 'Alternou modo série a série / padrão', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex) return;
+        ex.setBySetEnabled = !ex.setBySetEnabled;
+        if (ex.setBySetEnabled && (!ex.setEntries || !ex.setEntries.length)) {
+          ex.setEntries = buildDefaultSetChain(ex.loadKg || 30, ex.reps || '10', ex.rpe || 8, ex.restSec || 90);
+        }
+        ex.lastOrigin = 'Personal';
+        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+      }, (function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        return st ? { type: 'save_template', linkId: st.id, templateId: st.templateId, athleteId: st.athleteId, title: st.workoutTitle, exercises: st.exercises } : null;
+      })());
+    }
+
+    function addSetEntry(studentId, exId) {
+      applyAction('Personal', 'Adicionou série na evolução de carga', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex) return;
+        ex.setEntries = ex.setEntries || [];
+        const prev = ex.setEntries[ex.setEntries.length - 1];
+        const nextNum = ex.setEntries.length + 1;
+        ex.setEntries.push({
+          id: 's-' + Date.now(),
+          setNumber: nextNum,
+          weightKg: prev ? Number(prev.weightKg) + 2.5 : Number(ex.loadKg) || 20,
+          reps: prev ? Number(prev.reps) : 10,
+          rpe: prev ? Number(prev.rpe) : 8.0,
+          restSec: prev ? Number(prev.restSec) : 90,
+          note: 'Progressão'
+        });
+        ex.loadKg = Math.max.apply(null, ex.setEntries.map(function (x) { return Number(x.weightKg) || 0; }));
+        ex.lastOrigin = 'Personal';
+        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+      });
+    }
+
+    function removeSetEntry(studentId, exId, index) {
+      applyAction('Personal', 'Removeu série ' + (index + 1), function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex || !ex.setEntries) return;
+        ex.setEntries.splice(index, 1);
+        ex.setEntries.forEach(function (s, i) { s.setNumber = i + 1; });
+        ex.lastOrigin = 'Personal';
+      });
+    }
+
+    function updateSetEntryField(studentId, exId, index, field, value) {
+      applyAction('Personal', 'Atualizou série ' + (index + 1) + ' (' + field + ')', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex || !ex.setEntries || !ex.setEntries[index]) return;
+        ex.setEntries[index][field] = field === 'note' ? value : Number(value);
+        if (field === 'weightKg') {
+          ex.loadKg = Math.max.apply(null, ex.setEntries.map(function (x) { return Number(x.weightKg) || 0; }));
+        }
+        ex.lastOrigin = 'Personal';
+        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+      });
+    }
+
+    function addCardioSession(studentId) {
+      const modality = document.getElementById('carModality').value.trim() || 'Corrida / Cardio';
+      const durationMin = Number(document.getElementById('carDuration').value) || 30;
+      const distanceKm = Number(document.getElementById('carDistance').value) || 0;
+      const zone = document.getElementById('carZone').value.trim() || 'Z3';
+      const rpe = Number(document.getElementById('carRpe').value) || 7.5;
+      const origin = document.getElementById('carOrigin').value;
+
+      const stCardio = state.students.find(function (s) { return s.id === studentId; });
+      const cardioPayload = {
+        modality: modality,
+        durationMin: durationMin,
+        distanceKm: distanceKm,
+        zone: zone,
+        calories: Math.round(durationMin * 8.5),
+        rpe: rpe,
+        note: 'Registrado por ' + origin
+      };
+      applyAction(origin, 'Cardio "' + modality + '" (' + durationMin + ' min) salvo', function () {
+        if (!stCardio) return;
+        stCardio.cardioWorkouts.unshift(Object.assign({
+          id: 'car-' + Date.now(),
+          date: '01/12/2026',
+          origin: origin
+        }, cardioPayload));
+      }, stCardio ? {
+        type: 'save_cardio',
+        linkId: stCardio.id,
+        athleteId: stCardio.athleteId,
+        origin: origin,
+        payload: cardioPayload
+      } : null);
+    }
+
+    function addBioimpedanceEntry(studentId) {
+      const weightKg = Number(document.getElementById('bioWeight').value) || 0;
+      const skeletalMuscleKg = Number(document.getElementById('bioMuscle').value) || 0;
+      const bodyFatPct = Number(document.getElementById('bioFat').value) || 0;
+      const visceralFat = Number(document.getElementById('bioVisceral').value) || 0;
+      const bodyWaterPct = Number(document.getElementById('bioWater').value) || 0;
+      const origin = document.getElementById('bioOrigin').value;
+
+      const stBio = state.students.find(function (s) { return s.id === studentId; });
+      applyAction(origin, 'Bioimpedância (' + weightKg + ' kg / ' + bodyFatPct + '% gord.) salva', function () {
+        if (!stBio) return;
+        stBio.bioimpedance.push({
+          id: 'bio-' + Date.now(),
+          date: '01/12/2026',
+          weightKg: weightKg,
+          skeletalMuscleKg: skeletalMuscleKg,
+          bodyFatPct: bodyFatPct,
+          visceralFat: visceralFat,
+          basalMetabolismKcal: 1450,
+          bodyWaterPct: bodyWaterPct,
+          origin: origin,
+          note: 'Lançado por ' + origin
+        });
+      }, stBio ? {
+        type: 'save_measurement',
+        linkId: stBio.id,
+        athleteId: stBio.athleteId,
+        origin: origin,
+        weightKg: weightKg,
+        muscleKg: skeletalMuscleKg,
+        bodyFatPct: bodyFatPct,
+        visceralFat: visceralFat,
+        bodyWaterPct: bodyWaterPct,
+        notes: 'Lançado por ' + origin
+      } : null);
+    }
+
+    function simulateTapagoWorkout(studentId) {
+      applyAction('Aluno / Tá Pago', 'Aluno enviou alteração no dia via Tá Pago (aguarda revisão)', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        if (!st) return;
+        st.unreadStudentWorkout = true;
+        st.lastSyncLabel = 'Hoje, ' + currentTimeShort() + ' (Aluno / Tá Pago)';
+        const baseEx = st.exercises[0];
+        const nextLoad = Number(baseEx ? baseEx.loadKg : 50) + 5;
+
+        state.pendingReviews.unshift({
+          id: 'rev-' + Date.now(),
+          studentId: st.id,
+          studentName: st.name,
+          date: '01/12/2026',
+          time: currentTimeShort(),
+          contextCode: st.taPagoCode || 'PERS-GAB01',
+          exerciseId: baseEx ? baseEx.id : 'ex-1',
+          exerciseName: baseEx ? baseEx.name : 'Exercício',
+          prescribedText: baseEx ? (baseEx.sets + ' séries • Carga ' + baseEx.loadKg + ' kg') : 'Prescrição atual',
+          executedText: 'Executado no dia com ' + nextLoad + ' kg (ajuste pontual no Tá Pago)',
+          newExerciseName: baseEx ? baseEx.name : 'Exercício',
+          newLoadKg: nextLoad,
+          newSets: baseEx ? baseEx.sets : 4,
+          newReps: baseEx ? baseEx.reps : '10-12',
+          diffReasons: ['Carga alterada no dia (+5 kg)'],
+          status: 'pendente'
+        });
+
+        st.workoutLogs.unshift({
+          id: 'log-' + Date.now(),
+          date: '01/12/2026',
+          time: currentTimeShort(),
+          title: 'Treino no Dia (Tá Pago — Pendente Revisão)',
+          origin: 'Aluno / Tá Pago',
+          durationMin: 55,
+          sessionRpe: 8.5
+        });
+      });
+    }
+
+    function changeFatigueMetric(studentId, val) {
+      applyAction('Personal', 'Critério de fadiga alterado', function () {
+        const s = state.students.find(function (x) { return x.id === studentId; });
+        if (s) s.fatigueMetric = val;
+      }, { type: 'update_link_config', linkId: studentId, fields: { fatigue_metric: val } });
+    }
+
+    function renderAlunosTab() {
+      const student = state.students.find(function (s) { return s.id === state.selectedStudentId; }) || state.students[0];
+      state.selectedStudentId = student.id;
+      const collapsed = !!state.studentSidebarCollapsed;
+      const fatigueInfo = getStudentFatigueReadout(student);
+      const latestBio = student.bioimpedance[student.bioimpedance.length - 1];
+      const bCfg = student.billingConfig || {
+        model: 'mensal',
+        lessonPrice: 140,
+        monthlyPrice: 680,
+        dueDay: 10,
+        closingDaysBefore: 5,
+        packageTotalLessons: 10,
+        packageRemainingLessons: 3,
+        packagePrice: 1100,
+        alertThreshold: 2,
+        autoPaymentLink: 'https://pay.anotaipersonal.app/link/aluno'
+      };
+
+      const studentReviews = state.pendingReviews.filter(function (r) { return r.studentId === student.id; });
+
+      const sidebarList = state.students.map(function (st) {
+        const active = st.id === student.id;
+        const hasRev = state.pendingReviews.some(function (r) { return r.studentId === st.id; });
+        if (collapsed) {
+          return [
+            '<button onclick="state.selectedStudentId=\'' + st.id + '\'; saveState(); renderApp();" title="' + st.name + ' — ' + st.goal + '" class="relative w-full p-2 rounded-xl border transition flex flex-col items-center justify-center gap-1 ' + (active ? 'border-brand-600 bg-brand-50/70 dark:bg-brand-500/20 shadow-sm' : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 hover:border-brand-400') + '">',
+            '  <div class="w-10 h-10 rounded-xl bg-gradient-to-br ' + st.avatarBg + ' text-white font-extrabold text-xs flex items-center justify-center">' + st.initials + '</div>',
+            '  <span class="text-[10px] font-bold truncate max-w-[56px]">' + st.name.split(' ')[0] + '</span>',
+            hasRev ? '<span class="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"></span>' : '',
+            '</button>'
+          ].join('\n');
+        }
+
+        return [
+          '<button onclick="state.selectedStudentId=\'' + st.id + '\'; saveState(); renderApp();" class="w-full text-left p-3.5 rounded-xl border transition flex items-center justify-between gap-2 ' + (active ? 'border-brand-600 bg-brand-50/60 dark:bg-brand-500/15' : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 hover:border-brand-400') + '">',
+          '  <div class="flex items-center gap-3 min-w-0">',
+          '    <div class="w-10 h-10 rounded-xl bg-gradient-to-br ' + st.avatarBg + ' text-white font-extrabold text-xs flex items-center justify-center shrink-0">' + st.initials + '</div>',
+          '    <div class="min-w-0">',
+          '      <div class="font-bold text-sm truncate">' + st.name + '</div>',
+          '      <div class="text-xs text-slate-500 dark:text-slate-400 truncate">' + st.goal + '</div>',
+          '    </div>',
+          '  </div>',
+          hasRev ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 shrink-0">Revisar</span>' : '',
+          '</button>'
+        ].join('\n');
+      }).join('\n');
+
+      const reviewBannerHtml = studentReviews.length > 0
+        ? '<div class="space-y-2.5 mb-4">' + studentReviews.map(function (rv) {
+            return [
+              '<div class="rounded-2xl p-4 bg-amber-50/90 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 space-y-2">',
+              '  <div class="flex flex-wrap items-center justify-between gap-2">',
+              '    <div class="flex items-center gap-2 flex-wrap">',
+              '      <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200">Alerta de Alteração no Tá Pago</span>',
+              '      <span class="text-xs font-bold">' + rv.exerciseName + '</span>',
+              '      <span class="text-[11px] text-slate-500">' + rv.date + ' às ' + rv.time + '</span>',
+              '    </div>',
+              '    <span class="text-[11px] font-semibold text-slate-500">Código: ' + rv.contextCode + '</span>',
+              '  </div>',
+              '  <div class="text-xs text-slate-700 dark:text-slate-200"><strong>Prescrito:</strong> ' + rv.prescribedText + '</div>',
+              '  <div class="text-xs text-slate-700 dark:text-slate-200"><strong>Executado no dia:</strong> ' + rv.executedText + '</div>',
+              '  <div class="flex flex-wrap items-center gap-2 pt-1">',
+              '    <button onclick="resolveReview(\'' + rv.id + '\', \'day_only\')" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-bold hover:border-brand-500">Aceitar só para o dia</button>',
+              '    <button onclick="resolveReview(\'' + rv.id + '\', \'update_future\')" class="px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm">Aceitar e alterar os próximos</button>',
+              '  </div>',
+              '</div>'
+            ].join('\n');
+          }).join('\n') + '</div>'
+        : '';
+
+      const subTabsHtml = [
+        { id: 'treino', label: 'Treino (Série a Série) & Cardio' },
+        { id: 'fadiga', label: 'Músculos & Fadiga' },
+        { id: 'bio', label: 'Anamnese, Bio & Cobrança' }
+      ].map(function (sub) {
+        return '<button onclick="state.studentSubTab=\'' + sub.id + '\'; saveState(); renderApp();" class="px-3.5 py-1.5 rounded-full text-xs font-bold transition ' + (state.studentSubTab === sub.id ? 'bg-brand-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300') + '">' + sub.label + '</button>';
+      }).join('');
+
+      let bodyHtml = '';
+
+      if (state.studentSubTab === 'treino') {
+        const exercisesHtml = student.exercises.map(function (ex) {
+          const m = getExerciseMetrics(ex);
+          const originCls = ex.lastOrigin === 'Aluno / Tá Pago'
+            ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
+            : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+
+          const setRows = (ex.setEntries || []).map(function (s, idx) {
+            return [
+              '<tr class="border-b border-slate-200/60 dark:border-slate-800">',
+              '  <td class="py-1.5 font-bold">S' + (idx + 1) + '</td>',
+              '  <td class="py-1.5"><input type="number" step="0.5" value="' + s.weightKg + '" onchange="updateSetEntryField(\'' + student.id + '\', \'' + ex.id + '\', ' + idx + ', \'weightKg\', this.value)" class="w-20 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></td>',
+              '  <td class="py-1.5"><input type="number" value="' + s.reps + '" onchange="updateSetEntryField(\'' + student.id + '\', \'' + ex.id + '\', ' + idx + ', \'reps\', this.value)" class="w-16 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></td>',
+              '  <td class="py-1.5"><input type="number" step="0.5" value="' + s.rpe + '" onchange="updateSetEntryField(\'' + student.id + '\', \'' + ex.id + '\', ' + idx + ', \'rpe\', this.value)" class="w-16 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></td>',
+              '  <td class="py-1.5"><input type="text" value="' + (s.note || '') + '" onchange="updateSetEntryField(\'' + student.id + '\', \'' + ex.id + '\', ' + idx + ', \'note\', this.value)" class="w-36 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></td>',
+              '  <td class="py-1.5 text-right"><button onclick="removeSetEntry(\'' + student.id + '\', \'' + ex.id + '\', ' + idx + ')" class="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 font-bold">✕</button></td>',
+              '</tr>'
+            ].join('\n');
+          }).join('\n');
+
+          const detailBlock = ex.setBySetEnabled ? [
+            '<div class="mt-3 text-xs text-slate-600 dark:text-slate-300">Evolução: <strong>' + m.summaryText + '</strong></div>',
+            '<div class="overflow-x-auto mt-2">',
+            '  <table class="w-full text-xs border-collapse">',
+            '    <thead><tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500"><th class="py-1.5 text-left">Série</th><th class="py-1.5 text-left">Carga (kg)</th><th class="py-1.5 text-left">Reps</th><th class="py-1.5 text-left">PSE</th><th class="py-1.5 text-left">Obs</th><th class="py-1.5 text-right">Ação</th></tr></thead>',
+            '    <tbody>' + setRows + '</tbody>',
+            '  </table>',
+            '</div>',
+            '<button onclick="addSetEntry(\'' + student.id + '\', \'' + ex.id + '\')" class="mt-2.5 px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 text-xs font-bold">+ Adicionar Série</button>'
+          ].join('\n') : '<div class="mt-2 text-xs text-slate-600 dark:text-slate-300">Prescrição padrão: <strong>' + m.summaryText + '</strong> • Descanso: ' + ex.restSec + 's</div>';
+
+          return [
+            '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">',
+            '  <div class="flex flex-wrap items-center justify-between gap-2">',
+            '    <div>',
+            '      <div class="flex items-center gap-2 flex-wrap">',
+            '        <span class="font-bold text-sm">' + ex.name + '</span>',
+            '        <span class="text-xs text-slate-500">(' + ex.muscle + ')</span>',
+            '        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ' + originCls + '">' + ex.lastOrigin + '</span>',
+            '      </div>',
+            '      <div class="text-xs text-slate-500 mt-1">Volume: <strong>' + m.volumeKg.toLocaleString('pt-BR') + ' kg·reps</strong> • Pico: <strong>' + m.peakLoadKg + ' kg</strong> • PSE: <strong>' + m.avgRpe + '</strong></div>',
+            '    </div>',
+            '    <button onclick="toggleSetBySet(\'' + student.id + '\', \'' + ex.id + '\')" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition ' + (ex.setBySetEnabled ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700') + '">' + (ex.setBySetEnabled ? 'Série a Série: ATIVO' : 'Ativar Série a Série') + '</button>',
+            '  </div>',
+            detailBlock,
+            '</div>'
+          ].join('\n');
+        }).join('\n');
+
+        const cardioItems = (student.cardioWorkouts || []).map(function (c) {
+          const cCls = c.origin === 'Aluno / Tá Pago'
+            ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
+            : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+          return '<div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"><div><strong>' + c.date + '</strong> — <strong>' + c.modality + '</strong> <span class="text-slate-500">• ' + c.durationMin + ' min • ' + c.distanceKm + ' km • Zona ' + c.zone + ' • PSE ' + c.rpe + '</span></div><span class="font-bold px-2 py-0.5 rounded-full ' + cCls + '">' + c.origin + '</span></div>';
+        }).join('\n');
+
+        bodyHtml = [
+          '<div class="space-y-4">',
+          exercisesHtml,
+          '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">',
+          '  <div class="font-bold text-sm mb-2">Treinos de Cardio</div>',
+          '  <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 mb-3">',
+          '    <input id="carModality" type="text" placeholder="Modalidade" class="col-span-2 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '    <input id="carDuration" type="number" value="30" placeholder="Min" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '    <input id="carDistance" type="number" step="0.1" value="5.0" placeholder="Km" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '    <input id="carZone" type="text" value="Z3" placeholder="Zona" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '    <input id="carRpe" type="number" step="0.5" value="7.5" placeholder="PSE" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '  </div>',
+          '  <div class="flex items-center gap-2 mb-3">',
+          '    <select id="carOrigin" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"><option value="Personal">Lançado pelo Personal</option><option value="Aluno / Tá Pago">Lançado pelo Aluno / Tá Pago</option></select>',
+          '    <button onclick="addCardioSession(\'' + student.id + '\')" class="px-3.5 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">+ Registrar Cardio</button>',
+          '  </div>',
+          '  <div class="space-y-2">' + cardioItems + '</div>',
+          '</div>',
+          '</div>'
+        ].join('\n');
+      } else if (state.studentSubTab === 'fadiga') {
+        const fatigueOpts = FATIGUE_METRICS.map(function (fm) {
+          return '<option value="' + fm.id + '"' + (student.fatigueMetric === fm.id ? ' selected' : '') + '>' + fm.name + '</option>';
+        }).join('');
+        const activeMetricLabel = (FATIGUE_METRICS.find(function (x) { return x.id === student.fatigueMetric; }) || {}).shortName || 'Fadiga';
+
+        bodyHtml = [
+          '<div class="space-y-4">',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-3">',
+          '    <div><div class="font-bold text-sm">Critério de Fadiga Escolhido pelo Personal</div><div class="text-xs text-slate-500">' + fatigueInfo.detail + '</div></div>',
+          '    <select onchange="changeFatigueMetric(\'' + student.id + '\', this.value)" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold">' + fatigueOpts + '</select>',
+          '  </div>',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">',
+          '    <div class="text-xs text-slate-500">Leitura Atual (' + activeMetricLabel + ')</div>',
+          '    <div class="text-2xl font-extrabold text-brand-600 dark:text-brand-400 mt-1">' + fatigueInfo.headline + '</div>',
+          '    <div class="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden mt-3"><div class="h-full bg-gradient-to-r from-brand-600 to-pago-500" style="width: ' + fatigueInfo.pct + '%"></div></div>',
+          '  </div>',
+          '</div>'
+        ].join('\n');
+      } else {
+        const bioItems = student.bioimpedance.slice().reverse().map(function (b) {
+          const bCls = b.origin === 'Aluno / Tá Pago'
+            ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
+            : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+          return '<div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"><div><strong>' + b.date + '</strong> — Peso: <strong>' + b.weightKg + ' kg</strong> • Gordura: <strong>' + b.bodyFatPct + '%</strong> • Músculo: <strong>' + b.skeletalMuscleKg + ' kg</strong> • Visceral: NV ' + b.visceralFat + ' • Água: ' + b.bodyWaterPct + '%</div><span class="font-bold px-2 py-0.5 rounded-full ' + bCls + '">' + b.origin + '</span></div>';
+        }).join('\n');
+
+        const alertOpts = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) {
+          return '<option value="' + n + '"' + (Number(bCfg.alertThreshold) === n ? ' selected' : '') + '>Restando ' + n + ' aula(s)</option>';
+        }).join('');
+
+        bodyHtml = [
+          '<div class="space-y-4">',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">',
+          '    <div class="flex flex-wrap items-center justify-between gap-2">',
+          '      <div><div class="font-bold text-sm">Modelo de Cobrança Personalizado do Aluno</div><div class="text-xs text-slate-500">Por Aula, Mensal com fechamento antecipado ou Pacote com alerta de 0 a 10 aulas.</div></div>',
+          '      <button onclick="generateBillingFromRule(\'' + student.id + '\')" class="px-3.5 py-2 rounded-xl bg-pago-600 hover:bg-pago-700 text-white text-xs font-bold">💳 Gerar Cobrança &amp; Link</button>',
+          '    </div>',
+          '    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Modalidade</span><select onchange="updateStudentBillingRule(\'' + student.id + '\', \'model\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="por_aula"' + (bCfg.model === 'por_aula' ? ' selected' : '') + '>Por Aula</option><option value="mensal"' + (bCfg.model === 'mensal' ? ' selected' : '') + '>Mensal</option><option value="pacote"' + (bCfg.model === 'pacote' ? ' selected' : '') + '>Pacote de Aulas</option></select></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Valor por Aula (R$)</span><input type="number" value="' + (bCfg.lessonPrice || 140) + '" onchange="updateStudentBillingRule(\'' + student.id + '\', \'lessonPrice\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Valor Mensal (R$)</span><input type="number" value="' + (bCfg.monthlyPrice || 680) + '" onchange="updateStudentBillingRule(\'' + student.id + '\', \'monthlyPrice\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '    </div>',
+          '    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Dia do Vencimento</span><input type="number" min="1" max="31" value="' + (bCfg.dueDay || 10) + '" onchange="updateStudentBillingRule(\'' + student.id + '\', \'dueDay\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Fechar X dias antes</span><input type="number" min="0" max="20" value="' + (bCfg.closingDaysBefore || 5) + '" onchange="updateStudentBillingRule(\'' + student.id + '\', \'closingDaysBefore\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Aulas Restantes Pacote</span><input type="number" min="0" max="60" value="' + (bCfg.packageRemainingLessons || 0) + '" onchange="updateStudentBillingRule(\'' + student.id + '\', \'packageRemainingLessons\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Alerta Pacote (0–10)</span><select onchange="updateStudentBillingRule(\'' + student.id + '\', \'alertThreshold\', this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold">' + alertOpts + '</select></label>',
+          '    </div>',
+          '  </div>',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs space-y-1">',
+          '    <div class="font-bold text-sm mb-1">Anamnese &amp; Restrições (Privado do Personal)</div>',
+          '    <div><strong>Lesões:</strong> ' + student.anamnesis.injuries + '</div>',
+          '    <div><strong>Restrições:</strong> ' + student.anamnesis.restrictions + '</div>',
+          '    <div><strong>Disponibilidade:</strong> ' + student.anamnesis.availability + '</div>',
+          '  </div>',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">',
+          '    <div class="font-bold text-sm mb-2">Bioimpedância (Personal ou Aluno / Tá Pago)</div>',
+          '    <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 mb-3">',
+          '      <input id="bioWeight" type="number" step="0.1" value="' + (latestBio ? latestBio.weightKg : 70) + '" placeholder="Peso kg" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="bioMuscle" type="number" step="0.1" value="' + (latestBio ? latestBio.skeletalMuscleKg : 30) + '" placeholder="Músculo kg" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="bioFat" type="number" step="0.1" value="' + (latestBio ? latestBio.bodyFatPct : 20) + '" placeholder="% Gordura" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="bioVisceral" type="number" value="' + (latestBio ? latestBio.visceralFat : 5) + '" placeholder="Visceral" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <input id="bioWater" type="number" step="0.1" value="' + (latestBio ? latestBio.bodyWaterPct : 56) + '" placeholder="% Água" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />',
+          '      <select id="bioOrigin" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"><option value="Personal">Personal</option><option value="Aluno / Tá Pago">Aluno / Tá Pago</option></select>',
+          '    </div>',
+          '    <button onclick="addBioimpedanceEntry(\'' + student.id + '\')" class="px-3.5 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold mb-3">+ Salvar Bioimpedância</button>',
+          '    <div class="space-y-2">' + bioItems + '</div>',
+          '  </div>',
+          '</div>'
+        ].join('\n');
+      }
+
+      return [
+        '<div class="flex flex-col lg:flex-row gap-4 items-start transition-all duration-200">',
+        '  <aside class="w-full ' + (collapsed ? 'lg:w-20' : 'lg:w-72') + ' shrink-0 transition-all duration-200">',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="flex items-center ' + (collapsed ? 'justify-center' : 'justify-between') + ' gap-2 mb-3">',
+        (!collapsed ? '<div class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Alunos (' + state.students.length + ')</div>' : ''),
+        '        <button onclick="toggleStudentSidebar()" title="' + (collapsed ? 'Expandir lista de alunos' : 'Recolher lista para a esquerda') + '" class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-brand-500 text-xs font-bold flex items-center gap-1">',
+        '          <span>' + (collapsed ? '»' : '« Recolher') + '</span>',
+        '        </button>',
+        '      </div>',
+        '      <div class="' + (collapsed ? 'grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-1 gap-2' : 'space-y-2') + '">' + sidebarList + '</div>',
+        '    </div>',
+        '  </aside>',
+        '  <section class="flex-1 min-w-0 w-full space-y-4">',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">',
+        '        <div class="flex items-center gap-3">',
+        (collapsed ? '<button onclick="toggleStudentSidebar()" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-brand-500 text-xs font-bold">👥 Alunos</button>' : ''),
+        '          <div>',
+        '            <h2 class="text-xl font-extrabold">' + student.name + '</h2>',
+        '            <p class="text-xs text-slate-500 dark:text-slate-400">' + student.goal + ' • Nível: ' + student.level + ' • Vínculo Tá Pago: <strong>' + student.taPagoCode + '</strong></p>',
+        '          </div>',
+        '        </div>',
+        '        <button onclick="simulateTapagoWorkout(\'' + student.id + '\')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition">📲 Simular Alteração no Tá Pago</button>',
+        '      </div>',
+        '      <div class="mt-4">' + reviewBannerHtml + '</div>',
+        '      <div class="flex items-center gap-2 flex-wrap my-4">' + subTabsHtml + '</div>',
+        bodyHtml,
+        '    </div>',
+        '  </section>',
+        '</div>'
+      ].join('\n');
+    }
+
+    function renderComercialTab() {
+      const queueItems = state.syncQueue.map(function (q) {
+        return '<div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-500/25 text-xs flex justify-between items-center"><span><strong>' + q.time + '</strong> — ' + q.text + '</span><span class="font-bold text-amber-700 dark:text-amber-300">Na fila</span></div>';
+      }).join('\n');
+
+      const logItems = state.syncLogs.map(function (l) {
+        const lCls = l.origin === 'Aluno / Tá Pago'
+          ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
+          : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+        return '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs flex justify-between items-center gap-2"><span><strong>' + l.time + '</strong> — ' + l.text + '</span><span class="font-bold px-2 py-0.5 rounded-full ' + lCls + '">' + l.origin + '</span></div>';
+      }).join('\n');
+
+      return [
+        '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">',
+        '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '    <h2 class="text-base font-extrabold mb-1">Sincronização Bilateral (Personal ↔ Tá Pago)</h2>',
+        '    <p class="text-xs text-slate-500 mb-3">Apenas exercícios e mensurações transitam no vínculo • Itens na fila offline: <strong>' + state.syncQueue.length + '</strong></p>',
+        '    <div class="space-y-2">' + queueItems + logItems + '</div>',
+        '  </div>',
+        '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '    <h2 class="text-base font-extrabold mb-1">Estratégia Comercial &amp; Play Store (2 Apps)</h2>',
+        '    <p class="text-xs text-slate-500 mb-3">Monetização independente para o Anotaí Personal e para o Tá Pago (freemium / pro).</p>',
+        '    <div class="space-y-2.5 text-xs">',
+        '      <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex justify-between items-center"><div><strong>Anotaí Personal — Essencial (até 15 alunos)</strong><div class="text-slate-500">Agenda Anotaí, 3 modelos de cobrança e vínculo Tá Pago</div></div><strong class="text-sm text-brand-600 dark:text-brand-400">R$ 79/mês</strong></div>',
+        '      <div class="p-3.5 rounded-xl border border-brand-500 bg-brand-50/40 dark:bg-brand-500/10 flex justify-between items-center"><div><strong>Anotaí Personal — Pro (até 40 alunos)</strong><div class="text-slate-500">Revisão de alterações, série a série, cardio, bio e fadiga</div></div><strong class="text-sm text-brand-600 dark:text-brand-400">R$ 139/mês</strong></div>',
+        '      <div class="p-3.5 rounded-xl border border-pago-500/40 bg-pago-50/40 dark:bg-pago-500/10 flex justify-between items-center"><div><strong>Tá Pago (App do Aluno / Atleta)</strong><div class="text-slate-500">Grátis no modo básico + plano Pro futuro (recursos avançados, exportação FIT/TCX, histórico ilimitado)</div></div><strong class="text-sm text-pago-700 dark:text-pago-400">Freemium / Pro</strong></div>',
+        '    </div>',
+        '  </div>',
+        '</div>'
+      ].join('\n');
+    }
+
+
+    function copyPersonalInviteCode() {
+      const code = (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-GAB01';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code);
+      }
+      alert('Código do Personal copiado: ' + code + '\n\nPasse este código para seu aluno inserir no app Tá Pago.');
+    }
+
+    function shareInviteWhatsapp() {
+      const code = (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-GAB01';
+      const profName = (state.cloudProfile && state.cloudProfile.full_name) || 'seu Personal';
+      const msg = 'Olá! Para acompanhar seus treinos, cargas, cardio e bioimpedância comigo (' + profName + '), abra o app Tá Pago, faça seu cadastro e vincule meu código de Personal: ' + code;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msg);
+      }
+      alert('Convite com o código ' + code + ' copiado para enviar no WhatsApp:\n\n' + msg);
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      state.authError = '';
+      state.authLoading = true;
+      renderApp();
+
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPassword').value;
+
+      try {
+        if (state.authMode === 'signup') {
+          const fullName = document.getElementById('authName').value.trim();
+          const phone = document.getElementById('authPhone').value.trim();
+          const res = await window.AnotaiCloud.signUpPersonal(fullName, email, phone, password);
+          if (res.data && res.data.user && !res.data.session) {
+            state.authLoading = false;
+            state.authError = 'Conta criada! Se a confirmação de e-mail estiver ativa no Supabase, verifique seu e-mail ou desative "Confirm email" em Authentication > Providers > Email.';
+            renderApp();
+            return;
+          }
+          state.cloudUser = res.data.user;
+          state.cloudProfile = res.profile;
+        } else {
+          const res = await window.AnotaiCloud.signInPersonal(email, password);
+          state.cloudUser = res.user;
+          state.cloudProfile = res.profile;
+        }
+        state.authLoading = false;
+        state.demoBypass = false;
+        await hydrateFromSupabase();
+      } catch (err) {
+        state.authLoading = false;
+        state.authError = err && err.message ? err.message : 'Erro ao autenticar no Supabase.';
+        renderApp();
+      }
+    }
+
+    async function handleCloudLogout() {
+      if (window.AnotaiCloud) {
+        await window.AnotaiCloud.signOut();
+      }
+      state.cloudUser = null;
+      state.cloudProfile = null;
+      state.demoBypass = false;
+      renderApp();
+    }
+
+    async function hydrateFromSupabase() {
+      if (!window.AnotaiCloud || !state.cloudUser) {
+        renderApp();
+        return;
+      }
+      try {
+        const cloud = await window.AnotaiCloud.pullCloudWorkspace();
+        if (cloud && Array.isArray(cloud.links) && cloud.links.length > 0) {
+          state.students = cloud.links.map(function (lk, idx) {
+            const athleteName = (lk.athlete && lk.athlete.full_name) || ('Aluno ' + (idx + 1));
+            const initials = athleteName.split(' ').slice(0, 2).map(function (p) { return p[0] || ''; }).join('').toUpperCase() || 'AL';
+            const tpl = Array.isArray(lk.templates) && lk.templates[0] ? lk.templates[0] : null;
+            const anam = Array.isArray(lk.anamnesis) ? lk.anamnesis[0] : lk.anamnesis;
+            const linkLogs = (cloud.logs || []).filter(function (lg) { return lg.link_id === lk.id; });
+            const linkBios = (cloud.measurements || []).filter(function (ms) { return ms.link_id === lk.id; });
+
+            return {
+              id: lk.id,
+              athleteId: lk.athlete_id,
+              templateId: tpl ? tpl.id : null,
+              name: athleteName,
+              age: 30,
+              phone: (lk.athlete && lk.athlete.phone) || '',
+              avatarBg: 'from-indigo-600 to-violet-600',
+              initials: initials,
+              goal: 'Acompanhamento Personalizado',
+              level: 'Ativo',
+              status: lk.status === 'active' ? 'Ativo' : 'Pausado',
+              taPagoLinked: true,
+              taPagoCode: (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-ATIVO',
+              unreadStudentWorkout: linkLogs.some(function (lg) { return lg.review_status === 'pending'; }),
+              lastSyncLabel: 'Nuvem Supabase',
+              fatigueMetric: lk.fatigue_metric || 'volume_semanal',
+              billingConfig: {
+                model: lk.billing_model || 'mensal',
+                lessonPrice: Number(lk.lesson_price) || 140,
+                monthlyPrice: Number(lk.monthly_price) || 680,
+                dueDay: lk.due_day || 10,
+                closingDaysBefore: lk.closing_days_before || 5,
+                packageTotalLessons: lk.package_total || 10,
+                packageRemainingLessons: lk.package_remaining || 0,
+                packagePrice: 1100,
+                alertThreshold: lk.package_alert_threshold != null ? lk.package_alert_threshold : 2,
+                autoPaymentLink: 'https://pay.anotaipersonal.app/link/' + lk.id
+              },
+              anamnesis: {
+                injuries: (anam && anam.injuries) || 'Sem lesões registradas.',
+                restrictions: (anam && anam.restrictions) || 'Sem restrições registradas.',
+                availability: (anam && anam.availability) || 'A definir.',
+                notes: (anam && anam.clinical_notes) || ''
+              },
+              bioimpedance: linkBios.map(function (b) {
+                return {
+                  id: b.id,
+                  date: b.measured_at || '01/12/2026',
+                  weightKg: Number(b.weight_kg) || 0,
+                  skeletalMuscleKg: Number(b.muscle_kg) || 0,
+                  bodyFatPct: Number(b.body_fat_pct) || 0,
+                  visceralFat: Number(b.visceral_fat) || 0,
+                  basalMetabolismKcal: 1500,
+                  bodyWaterPct: Number(b.body_water_pct) || 55,
+                  origin: b.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
+                  note: b.notes || ''
+                };
+              }),
+              workoutTitle: (tpl && tpl.title) || 'Ficha Prescrita',
+              exercises: (tpl && Array.isArray(tpl.exercises)) ? tpl.exercises : [],
+              cardioWorkouts: linkLogs.filter(function (lg) { return lg.workout_type === 'cardio'; }).map(function (lg) {
+                const p = lg.payload || {};
+                return {
+                  id: lg.id,
+                  date: (lg.logged_at || '').slice(0, 10),
+                  modality: p.modality || 'Cardio',
+                  durationMin: p.durationMin || 30,
+                  distanceKm: p.distanceKm || 0,
+                  zone: p.zone || 'Z3',
+                  calories: p.calories || 250,
+                  rpe: p.rpe || 7.5,
+                  origin: lg.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
+                  note: p.note || ''
+                };
+              }),
+              workoutLogs: linkLogs.map(function (lg) {
+                return {
+                  id: lg.id,
+                  date: (lg.logged_at || '').slice(0, 10),
+                  time: 'Sync',
+                  title: (lg.payload && lg.payload.title) || 'Sessão Registrada',
+                  origin: lg.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
+                  durationMin: (lg.payload && lg.payload.durationMin) || 50,
+                  sessionRpe: (lg.payload && lg.payload.sessionRpe) || 8
+                };
+              })
+            };
+          });
+
+          state.pendingReviews = (cloud.logs || [])
+            .filter(function (lg) { return lg.review_status === 'pending'; })
+            .map(function (lg) {
+              const st = state.students.find(function (s) { return s.id === lg.link_id; });
+              const p = lg.payload || {};
+              return {
+                id: lg.id,
+                studentId: lg.link_id,
+                studentName: st ? st.name : 'Aluno',
+                date: (lg.logged_at || '').slice(0, 10),
+                time: 'Tá Pago',
+                contextCode: (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS',
+                exerciseId: p.exerciseId || 'ex-1',
+                exerciseName: p.exerciseName || 'Exercício alterado no Tá Pago',
+                prescribedText: p.prescribedText || 'Ficha prescrita',
+                executedText: p.executedText || 'Alteração enviada pelo aluno',
+                newExerciseName: p.newExerciseName || p.exerciseName,
+                newLoadKg: p.newLoadKg || 0,
+                newSets: p.newSets || 4,
+                newReps: p.newReps || '10-12',
+                diffReasons: ['Alteração enviada pelo Tá Pago'],
+                status: 'pendente'
+              };
+            });
+        }
+        state.lastSyncAt = 'Nuvem • ' + currentTimeShort();
+        saveState();
+      } catch (err) {
+        console.warn('Falha ao puxar dados do Supabase:', err);
+      }
+      renderApp();
+    }
+
+    function renderAuthScreen() {
+      const isSignup = state.authMode === 'signup';
+      return [
+        '<div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-indigo-50/50 to-emerald-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">',
+        '  <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-xl space-y-5">',
+        '    <div class="flex items-center justify-between">',
+        '      <div class="flex items-center gap-3">',
+        '        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-600 to-violet-600 text-white font-extrabold text-lg flex items-center justify-center shadow">AP</div>',
+        '        <div>',
+        '          <h1 class="text-xl font-extrabold">Anotaí Personal</h1>',
+        '          <p class="text-xs text-slate-500 dark:text-slate-400">Conectado ao Supabase &amp; Tá Pago</p>',
+        '        </div>',
+        '      </div>',
+        '      <button onclick="toggleTheme()" class="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">' + (state.theme === 'dark' ? '☀️' : '🌙') + '</button>',
+        '    </div>',
+        '    <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">',
+        '      <button type="button" onclick="state.authMode='login'; state.authError=''; renderApp();" class="py-2 rounded-lg transition ' + (!isSignup ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm' : 'text-slate-500') + '">Entrar</button>',
+        '      <button type="button" onclick="state.authMode='signup'; state.authError=''; renderApp();" class="py-2 rounded-lg transition ' + (isSignup ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm' : 'text-slate-500') + '">Criar Conta Personal</button>',
+        '    </div>',
+        (state.authError ? '<div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">' + state.authError + '</div>' : ''),
+        '    <form onsubmit="handleAuthSubmit(event)" class="space-y-3">',
+        (isSignup ? '<div><label class="block text-xs font-bold mb-1">Nome Completo</label><input id="authName" type="text" required placeholder="Ex.: Gabriel Crepaldi" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>' : ''),
+        '      <div><label class="block text-xs font-bold mb-1">E-mail</label><input id="authEmail" type="email" required placeholder="seuemail@dominio.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>',
+        (isSignup ? '<div><label class="block text-xs font-bold mb-1">WhatsApp / Telefone</label><input id="authPhone" type="text" placeholder="(16) 99999-9999" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>' : ''),
+        '      <div><label class="block text-xs font-bold mb-1">Senha</label><input id="authPassword" type="password" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>',
+        '      <button type="submit" ' + (state.authLoading ? 'disabled' : '') + ' class="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold shadow-sm transition">' + (state.authLoading ? 'Conectando...' : (isSignup ? 'Criar Conta & Gerar Meu Código' : 'Entrar no Painel')) + '</button>',
+        '    </form>',
+        '    <div class="pt-3 border-t border-slate-200 dark:border-slate-800 text-center">',
+        '      <button type="button" onclick="state.demoBypass=true; renderApp();" class="text-xs font-semibold text-slate-500 hover:text-brand-600 underline">Continuar no modo demonstração local sem login</button>',
+        '    </div>',
+        '  </div>',
+        '</div>'
+      ].join('\n');
+    }
+
+    function renderApp() {
+      document.documentElement.classList.toggle('dark', state.theme === 'dark');
+      document.body.classList.toggle('dark', state.theme === 'dark');
+
+      const root = document.getElementById('app');
+      if (!root) return;
+
+      if (!state.cloudUser && !state.demoBypass) {
+        root.innerHTML = renderAuthScreen();
+        return;
+      }
+
+      let activeViewHtml = '';
+      if (state.activeTab === 'hoje') activeViewHtml = renderAgendaTab();
+      else if (state.activeTab === 'alunos') activeViewHtml = renderAlunosTab();
+      else if (state.activeTab === 'financeiro') activeViewHtml = renderFinanceiroTab();
+      else activeViewHtml = renderComercialTab();
+
+      root.innerHTML = [
+        renderTopHeader(),
+        '<main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex-1">',
+        activeViewHtml,
+        '</main>'
+      ].join('\n');
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    }
+
+    (async function bootApp() {
+      renderApp();
+      if (window.AnotaiCloud) {
+        window.AnotaiCloud.init();
+        const sessionInfo = await window.AnotaiCloud.getSession();
+        if (sessionInfo && sessionInfo.user) {
+          state.cloudUser = sessionInfo.user;
+          state.cloudProfile = sessionInfo.profile;
+          window.AnotaiCloud.subscribeRealtime(function () {
+            hydrateFromSupabase();
+          });
+          await hydrateFromSupabase();
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
