@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Anotaí Personal &amp; Tá Pago — Gestão e Telemetria</title>
+  <title>Anotaí Personal: Treinos &amp; Agenda</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -48,6 +48,8 @@
     ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
   </style>
   <meta name="theme-color" content="#4f46e5" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <script>
     if (window.location.protocol !== 'file:') {
       var mLink = document.createElement('link');
@@ -63,7 +65,7 @@
   <div id="app" class="min-h-screen flex flex-col"></div>
 
   <script>
-    const STORAGE_KEY = 'anotai_personal_ta_pago_v4_1';
+    const STORAGE_KEY = 'anotai_personal_ta_pago_v4_2';
 
     const AGENDA_STATUS_LIST = [
       'Agendado',
@@ -148,6 +150,8 @@
         activeTab: 'alunos',
         selectedStudentId: 'alu-1',
         studentSidebarCollapsed: false,
+        addingNewStudent: false,
+        addingNewAgenda: false,
         studentSubTab: 'treino',
         financePeriod: '2026-12',
         financeCardFilter: 'TODOS',
@@ -155,13 +159,12 @@
         selectedChargeId: 'chg-1',
         editingChargeId: null,
         isOnline: true,
-        lastSyncAt: 'Hoje, 09:00',
+        lastSyncAt: 'Hoje, 11:05',
         syncQueue: [],
         syncLogs: [
           { id: 'sl-1', time: 'Hoje, 07:16', origin: 'Aluno / Tá Pago', text: 'Camila Rocha enviou alterações de carga e exercício pelo Tá Pago (pendente revisão).' },
           { id: 'sl-2', time: 'Ontem, 21:15', origin: 'Personal', text: 'Personal configurou modelo de cobrança e alertas de pacote/fechamento.' }
         ],
-
         pendingReviews: [
           {
             id: 'rev-1',
@@ -182,7 +185,6 @@
             status: 'pendente'
           }
         ],
-
         students: [
           {
             id: 'alu-1',
@@ -495,7 +497,6 @@
             ]
           }
         ],
-
         agenda: [
           {
             id: 'ag-1',
@@ -538,7 +539,6 @@
             billingReady: false
           }
         ],
-
         charges: [
           {
             id: 'chg-1',
@@ -648,6 +648,13 @@
       ];
       const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
       return months[mIdx] + ' de ' + parts[0];
+    }
+
+    function toIsoDateBR(brDate) {
+      if (!brDate || brDate.indexOf('/') === -1) return new Date().toISOString().slice(0, 10);
+      const p = brDate.split('/');
+      if (p.length !== 3) return new Date().toISOString().slice(0, 10);
+      return p[2] + '-' + p[1].padStart(2, '0') + '-' + p[0].padStart(2, '0');
     }
 
     function applyAction(origin, description, fn, cloudOp) {
@@ -760,6 +767,555 @@
       renderApp();
     }
 
+    function openNewStudentModal() {
+      state.addingNewStudent = !state.addingNewStudent;
+      saveState();
+      renderApp();
+    }
+
+    function submitNewStudentForm(e) {
+      e.preventDefault();
+      const name = document.getElementById('nsName').value.trim();
+      const goal = document.getElementById('nsGoal').value.trim() || 'Hipertrofia & Condicionamento';
+      const level = document.getElementById('nsLevel').value;
+      const phone = document.getElementById('nsPhone').value.trim();
+      const model = document.getElementById('nsBillingModel').value;
+      const price = parseFloat(document.getElementById('nsPrice').value) || 650;
+      const workoutTitle = document.getElementById('nsWorkoutTitle').value.trim() || 'Ficha A — Base';
+
+      if (!name) return;
+      const initials = name.split(' ').slice(0, 2).map(function (p) { return p[0] || ''; }).join('').toUpperCase() || 'AL';
+      const newId = 'alu-' + Date.now();
+      const code = getPersonalCode();
+
+      applyAction('Personal', 'Novo aluno cadastrado: ' + name, function () {
+        state.students.unshift({
+          id: newId,
+          name: name,
+          age: 30,
+          phone: phone,
+          avatarBg: 'from-brand-600 to-indigo-700',
+          initials: initials,
+          goal: goal,
+          level: level,
+          status: 'Ativo',
+          taPagoLinked: false,
+          taPagoCode: code,
+          unreadStudentWorkout: false,
+          lastSyncLabel: 'Aguardando vínculo Tá Pago (' + code + ')',
+          fatigueMetric: 'volume_semanal',
+          billingConfig: {
+            model: model,
+            lessonPrice: model === 'por_aula' ? price : 140,
+            monthlyPrice: model === 'mensal' ? price : 680,
+            dueDay: 10,
+            closingDaysBefore: 5,
+            packageTotalLessons: 10,
+            packageRemainingLessons: 10,
+            packagePrice: model === 'pacote' ? price : 1100,
+            alertThreshold: 2,
+            autoPaymentLink: 'https://pay.anotaipersonal.app/link/' + newId
+          },
+          anamnesis: {
+            injuries: 'Nenhuma informada.',
+            restrictions: 'Nenhuma informada.',
+            availability: 'A combinar.',
+            notes: ''
+          },
+          bioimpedance: [],
+          workoutTitle: workoutTitle,
+          exercises: [],
+          cardioWorkouts: [],
+          workoutLogs: []
+        });
+        state.selectedStudentId = newId;
+        state.addingNewStudent = false;
+        state.studentSubTab = 'treino';
+      });
+    }
+
+    function updateWorkoutTitle(studentId, newTitle) {
+      const titleClean = (newTitle || '').trim();
+      if (!titleClean) return;
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st || st.workoutTitle === titleClean) return;
+
+      applyAction('Personal', 'Título da ficha atualizado para "' + titleClean + '"', function () {
+        st.workoutTitle = titleClean;
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: titleClean,
+        exercises: st.exercises
+      });
+    }
+
+    function addNewExerciseToStudent(studentId) {
+      const name = document.getElementById('newExName').value.trim();
+      const muscle = document.getElementById('newExMuscle').value.trim() || 'Geral';
+      const sets = Number(document.getElementById('newExSets').value) || 4;
+      const reps = document.getElementById('newExReps').value.trim() || '10-12';
+      const loadKg = Number(document.getElementById('newExLoad').value) || 20;
+      const mode = document.getElementById('newExMode').value;
+
+      if (!name) {
+        alert('Informe o nome do exercício.');
+        return;
+      }
+
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+
+      const isSetBySet = mode === 'serie_a_serie';
+      const newEx = {
+        id: 'ex-' + Date.now(),
+        name: name,
+        muscle: muscle,
+        sets: sets,
+        reps: reps,
+        loadKg: loadKg,
+        restSec: 90,
+        rpe: 8.0,
+        refLoadKg: loadKg,
+        setBySetEnabled: isSetBySet,
+        setEntries: buildDefaultSetChain(loadKg, reps, 8.0, 90),
+        lastOrigin: 'Personal',
+        lastUpdated: 'Hoje, ' + currentTimeShort()
+      };
+
+      applyAction('Personal', 'Exercício "' + name + '" adicionado à ficha de ' + st.name, function () {
+        st.exercises.push(newEx);
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: st.workoutTitle,
+        exercises: st.exercises
+      });
+    }
+
+    function removeExerciseFromStudent(studentId, exId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      applyAction('Personal', 'Exercício removido da ficha', function () {
+        st.exercises = st.exercises.filter(function (e) { return e.id !== exId; });
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: st.workoutTitle,
+        exercises: st.exercises
+      });
+    }
+
+    function saveStudentAnamnesis(studentId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      const injuries = document.getElementById('anamInjuries').value.trim();
+      const restrictions = document.getElementById('anamRestrictions').value.trim();
+      const availability = document.getElementById('anamAvailability').value.trim();
+
+      applyAction('Personal', 'Anamnese privada atualizada para ' + st.name, function () {
+        st.anamnesis = Object.assign({}, st.anamnesis, {
+          injuries: injuries,
+          restrictions: restrictions,
+          availability: availability
+        });
+      }, {
+        type: 'save_anamnesis',
+        linkId: st.id,
+        injuries: injuries,
+        restrictions: restrictions,
+        availability: availability,
+        clinicalNotes: st.anamnesis.notes || ''
+      });
+    }
+
+
+
+    function linkStudentByPersonalCode(payload) {
+      const codeInput = String((payload && payload.code) || getPersonalCode() || '').trim().toUpperCase();
+      const rawName = String((payload && payload.name) || '').trim();
+      const email = String((payload && payload.email) || '').trim();
+      const phone = String((payload && payload.phone) || '').trim();
+
+      const derivedName = rawName || (email ? email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\w/g, function (c) { return c.toUpperCase(); }) : 'Novo Aluno (Tá Pago)');
+      const initials = derivedName.split(' ').slice(0, 2).map(function (p) { return p[0] || ''; }).join('').toUpperCase() || 'AL';
+
+      applyAction('Aluno / Tá Pago', 'Aluno "' + derivedName + '" entrou com o código ' + codeInput + ' (cadastro inicial pendente de conclusão)', function () {
+        const existing = state.students.find(function (s) {
+          return (email && s.email && s.email.toLowerCase() === email.toLowerCase()) ||
+                 (s.name.toLowerCase() === derivedName.toLowerCase() && s.onboardingPending);
+        });
+
+        if (existing) {
+          existing.taPagoLinked = true;
+          existing.taPagoCode = codeInput;
+          existing.status = 'Ativo';
+          if (email) existing.email = email;
+          if (phone) existing.phone = phone;
+          existing.lastSyncLabel = 'Hoje, ' + currentTimeShort() + ' (Vínculo Tá Pago)';
+          state.selectedStudentId = existing.id;
+          return;
+        }
+
+        const newId = 'alu-link-' + Date.now();
+        state.students.unshift({
+          id: newId,
+          name: derivedName,
+          email: email,
+          phone: phone,
+          age: null,
+          avatarBg: 'from-pago-600 to-emerald-700',
+          initials: initials,
+          goal: 'A definir pelo Personal',
+          level: 'A definir',
+          status: 'Ativo',
+          onboardingPending: true,
+          taPagoLinked: true,
+          taPagoCode: codeInput,
+          unreadStudentWorkout: false,
+          lastSyncLabel: 'Hoje, ' + currentTimeShort() + ' (Vínculo Tá Pago)',
+          fatigueMetric: 'volume_semanal',
+          billingConfig: {
+            model: 'mensal',
+            lessonPrice: 140,
+            monthlyPrice: 680,
+            dueDay: 10,
+            closingDaysBefore: 5,
+            packageTotalLessons: 10,
+            packageRemainingLessons: 10,
+            packagePrice: 1100,
+            alertThreshold: 2,
+            autoPaymentLink: 'https://pay.anotaipersonal.app/link/' + newId
+          },
+          anamnesis: {
+            injuries: '',
+            restrictions: '',
+            availability: '',
+            notes: 'Vinculado via código ' + codeInput + '. Complete os dados do aluno.'
+          },
+          bioimpedance: [],
+          workoutTitle: 'Ficha Inicial — A Prescrever',
+          exercises: [],
+          cardioWorkouts: [],
+          workoutLogs: []
+        });
+        state.selectedStudentId = newId;
+      });
+    }
+
+    function completeStudentOnboarding(studentId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      const goalEl = document.getElementById('onbGoal');
+      const levelEl = document.getElementById('onbLevel');
+      const phoneEl = document.getElementById('onbPhone');
+      const modelEl = document.getElementById('onbBillingModel');
+
+      const newGoal = (goalEl && goalEl.value ? goalEl.value.trim() : '') || 'Hipertrofia & Condicionamento';
+      const newLevel = (levelEl && levelEl.value) || 'Intermediário';
+      const newPhone = (phoneEl && phoneEl.value ? phoneEl.value.trim() : '') || st.phone || '';
+      const newModel = (modelEl && modelEl.value) || (st.billingConfig && st.billingConfig.model) || 'mensal';
+
+      applyAction('Personal', 'Cadastro de ' + st.name + ' concluído pelo Personal', function () {
+        st.goal = newGoal;
+        st.level = newLevel;
+        st.phone = newPhone;
+        st.onboardingPending = false;
+        st.billingConfig = Object.assign({}, st.billingConfig, { model: newModel });
+      });
+    }
+
+    function getDefaultBackupEmail() {
+      if (state.cloudUser && state.cloudUser.email) return state.cloudUser.email;
+      if (state.cloudProfile && state.cloudProfile.email) return state.cloudProfile.email;
+      return '';
+    }
+
+    function sendWorkspaceBackupEmail() {
+      const inputEl = document.getElementById('backupEmailInput');
+      const targetEmail = ((inputEl && inputEl.value) ? inputEl.value : getDefaultBackupEmail()).trim();
+      if (!targetEmail || targetEmail.indexOf('@') === -1) {
+        alert('Informe um endereço de e-mail válido para enviar o backup.');
+        return;
+      }
+
+      const backupObj = {
+        exportedAt: new Date().toISOString(),
+        personalName: getPersonalFirstName(),
+        personalCode: getPersonalCode(),
+        email: targetEmail,
+        studentsCount: state.students.length,
+        agendaCount: state.agenda.length,
+        chargesCount: state.charges.length,
+        data: {
+          students: state.students,
+          agenda: state.agenda,
+          charges: state.charges,
+          pendingReviews: state.pendingReviews
+        }
+      };
+
+      const jsonStr = JSON.stringify(backupObj, null, 2);
+      try {
+        localStorage.setItem(STORAGE_KEY + '_last_email_backup', JSON.stringify({
+          to: targetEmail,
+          sentAt: 'Hoje, ' + currentTimeShort(),
+          snapshot: backupObj
+        }));
+      } catch (e) {}
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(jsonStr).catch(function () {});
+      }
+
+      applyAction('Personal', 'Backup preparado e enviado para ' + targetEmail, function () {});
+
+      const subject = encodeURIComponent('Backup Anotaí Personal — ' + getPersonalCode() + ' (' + new Date().toLocaleDateString('pt-BR') + ')');
+      const bodyPreview = encodeURIComponent(
+        'Olá ' + getPersonalFirstName() + ',\n\nSegue o resumo do backup do seu painel (' + getPersonalCode() + '):\n' +
+        '- Alunos ativos: ' + state.students.length + '\n' +
+        '- Aulas na agenda: ' + state.agenda.length + '\n' +
+        '- Cobranças registradas: ' + state.charges.length + '\n\n' +
+        'O JSON completo também foi copiado para sua área de transferência.\n\n' +
+        jsonStr.slice(0, 1400)
+      );
+
+      const mailtoUrl = 'mailto:' + encodeURIComponent(targetEmail) + '?subject=' + subject + '&body=' + bodyPreview;
+      window.open(mailtoUrl, '_blank');
+    }
+
+    function getPersonalFirstName() {
+      const full = (state.cloudProfile && state.cloudProfile.full_name)
+        || (state.cloudUser && state.cloudUser.user_metadata && state.cloudUser.user_metadata.full_name)
+        || (state.cloudUser && state.cloudUser.email ? state.cloudUser.email.split('@')[0] : '')
+        || 'Personal';
+      const first = String(full).trim().split(/\s+/)[0] || 'Personal';
+      return first.charAt(0).toUpperCase() + first.slice(1);
+    }
+
+    function getPersonalCode() {
+      if (state.cloudProfile && state.cloudProfile.invite_code) {
+        return state.cloudProfile.invite_code;
+      }
+      if (state.cloudUser && state.cloudUser.id) {
+        return 'PERS-' + String(state.cloudUser.id).replace(/-/g, '').slice(0, 6).toUpperCase();
+      }
+      return 'PERS-GAB01';
+    }
+
+    function copyPersonalInviteCode() {
+      const code = getPersonalCode();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code);
+      }
+      alert('Código do Personal copiado: ' + code + '\n\nPasse este código para seu aluno inserir no app Tá Pago.');
+    }
+
+    function shareInviteWhatsapp() {
+      const code = getPersonalCode();
+      const profName = getPersonalFirstName();
+      const msg = 'Olá! Para acompanhar seus treinos, cargas, cardio e bioimpedância comigo (' + profName + '), abra o app Tá Pago, faça seu cadastro e vincule meu código de Personal: ' + code;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msg);
+      }
+      alert('Convite com o código ' + code + ' copiado para enviar no WhatsApp:\n\n' + msg);
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      const form = e.target || document.querySelector('form');
+      const emailEl = document.getElementById('authEmail');
+      const passEl = document.getElementById('authPassword');
+      const nameEl = document.getElementById('authName');
+      const phoneEl = document.getElementById('authPhone');
+
+      const email = (emailEl && emailEl.value ? emailEl.value : '').trim();
+      const password = passEl && passEl.value ? passEl.value : '';
+      const fullName = (nameEl && nameEl.value ? nameEl.value : '').trim();
+      const phone = (phoneEl && phoneEl.value ? phoneEl.value : '').trim();
+
+      if (!email || !password || (state.authMode === 'signup' && !fullName)) {
+        if (form && typeof form.reportValidity === 'function') {
+          form.reportValidity();
+        }
+        return;
+      }
+
+      state.authError = '';
+      state.authLoading = true;
+      renderApp();
+
+      try {
+        if (state.authMode === 'signup') {
+          const res = await window.AnotaiCloud.signUpPersonal(fullName, email, phone, password);
+          if (res.data && res.data.user && !res.data.session) {
+            state.authLoading = false;
+            state.authError = 'Conta criada! Se a confirmação de e-mail estiver ativa no Supabase, verifique seu e-mail ou desative "Confirm email" em Authentication > Providers > Email.';
+            renderApp();
+            return;
+          }
+          state.cloudUser = res.data.user;
+          state.cloudProfile = res.profile;
+        } else {
+          const res = await window.AnotaiCloud.signInPersonal(email, password);
+          state.cloudUser = res.user;
+          state.cloudProfile = res.profile;
+        }
+        state.authLoading = false;
+        state.demoBypass = false;
+        await hydrateFromSupabase();
+      } catch (err) {
+        state.authLoading = false;
+        state.authError = err && err.message ? err.message : 'Erro ao autenticar no Supabase.';
+        renderApp();
+      }
+    }
+
+    async function handleCloudLogout() {
+      if (window.AnotaiCloud) {
+        await window.AnotaiCloud.signOut();
+      }
+      state.cloudUser = null;
+      state.cloudProfile = null;
+      state.demoBypass = false;
+      renderApp();
+    }
+
+    async function hydrateFromSupabase() {
+      if (!window.AnotaiCloud || !state.cloudUser) {
+        renderApp();
+        return;
+      }
+      try {
+        const cloud = await window.AnotaiCloud.pullCloudWorkspace();
+        if (cloud && Array.isArray(cloud.links) && cloud.links.length > 0) {
+          state.students = cloud.links.map(function (lk, idx) {
+            const athleteName = (lk.athlete && lk.athlete.full_name) || ('Aluno ' + (idx + 1));
+            const initials = athleteName.split(' ').slice(0, 2).map(function (p) { return p[0] || ''; }).join('').toUpperCase() || 'AL';
+            const tpl = Array.isArray(lk.templates) && lk.templates[0] ? lk.templates[0] : null;
+            const anam = Array.isArray(lk.anamnesis) ? lk.anamnesis[0] : lk.anamnesis;
+            const linkLogs = (cloud.logs || []).filter(function (lg) { return lg.link_id === lk.id; });
+            const linkBios = (cloud.measurements || []).filter(function (ms) { return ms.link_id === lk.id; });
+
+            return {
+              id: lk.id,
+              athleteId: lk.athlete_id,
+              templateId: tpl ? tpl.id : null,
+              name: athleteName,
+              age: 30,
+              phone: (lk.athlete && lk.athlete.phone) || '',
+              avatarBg: 'from-indigo-600 to-violet-600',
+              initials: initials,
+              goal: 'Acompanhamento Personalizado',
+              level: 'Ativo',
+              status: lk.status === 'active' ? 'Ativo' : 'Pausado',
+              taPagoLinked: true,
+              taPagoCode: (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-ATIVO',
+              unreadStudentWorkout: linkLogs.some(function (lg) { return lg.review_status === 'pending'; }),
+              lastSyncLabel: 'Nuvem Supabase',
+              fatigueMetric: lk.fatigue_metric || 'volume_semanal',
+              billingConfig: {
+                model: lk.billing_model || 'mensal',
+                lessonPrice: Number(lk.lesson_price) || 140,
+                monthlyPrice: Number(lk.monthly_price) || 680,
+                dueDay: lk.due_day || 10,
+                closingDaysBefore: lk.closing_days_before || 5,
+                packageTotalLessons: lk.package_total || 10,
+                packageRemainingLessons: lk.package_remaining || 0,
+                packagePrice: 1100,
+                alertThreshold: lk.package_alert_threshold != null ? lk.package_alert_threshold : 2,
+                autoPaymentLink: 'https://pay.anotaipersonal.app/link/' + lk.id
+              },
+              anamnesis: {
+                injuries: (anam && anam.injuries) || 'Sem lesões registradas.',
+                restrictions: (anam && anam.restrictions) || 'Sem restrições registradas.',
+                availability: (anam && anam.availability) || 'A definir.',
+                notes: (anam && anam.clinical_notes) || ''
+              },
+              bioimpedance: linkBios.map(function (b) {
+                return {
+                  id: b.id,
+                  date: b.measured_at || '01/12/2026',
+                  weightKg: Number(b.weight_kg) || 0,
+                  skeletalMuscleKg: Number(b.muscle_kg) || 0,
+                  bodyFatPct: Number(b.body_fat_pct) || 0,
+                  visceralFat: Number(b.visceral_fat) || 0,
+                  basalMetabolismKcal: 1500,
+                  bodyWaterPct: Number(b.body_water_pct) || 55,
+                  origin: b.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
+                  note: b.notes || ''
+                };
+              }),
+              workoutTitle: (tpl && tpl.title) || 'Ficha Prescrita',
+              exercises: (tpl && Array.isArray(tpl.exercises)) ? tpl.exercises : [],
+              cardioWorkouts: linkLogs.filter(function (lg) { return lg.workout_type === 'cardio'; }).map(function (lg) {
+                const p = lg.payload || {};
+                return {
+                  id: lg.id,
+                  date: (lg.logged_at || '').slice(0, 10),
+                  modality: p.modality || 'Cardio',
+                  durationMin: p.durationMin || 30,
+                  distanceKm: p.distanceKm || 0,
+                  zone: p.zone || 'Z3',
+                  calories: p.calories || 250,
+                  rpe: p.rpe || 7.5,
+                  origin: lg.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
+                  note: p.note || ''
+                };
+              }),
+              workoutLogs: linkLogs.map(function (lg) {
+                return {
+                  id: lg.id,
+                  date: (lg.logged_at || '').slice(0, 10),
+                  time: 'Sync',
+                  title: (lg.payload && lg.payload.title) || 'Sessão Registrada',
+                  origin: lg.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
+                  durationMin: (lg.payload && lg.payload.durationMin) || 50,
+                  sessionRpe: (lg.payload && lg.payload.sessionRpe) || 8
+                };
+              })
+            };
+          });
+
+          state.pendingReviews = (cloud.logs || [])
+            .filter(function (lg) { return lg.review_status === 'pending'; })
+            .map(function (lg) {
+              const st = state.students.find(function (s) { return s.id === lg.link_id; });
+              const p = lg.payload || {};
+              return {
+                id: lg.id,
+                studentId: lg.link_id,
+                studentName: st ? st.name : 'Aluno',
+                date: (lg.logged_at || '').slice(0, 10),
+                time: 'Tá Pago',
+                contextCode: (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS',
+                exerciseId: p.exerciseId || 'ex-1',
+                exerciseName: p.exerciseName || 'Exercício alterado no Tá Pago',
+                prescribedText: p.prescribedText || 'Ficha prescrita',
+                executedText: p.executedText || 'Alteração enviada pelo aluno',
+                newExerciseName: p.newExerciseName || p.exerciseName,
+                newLoadKg: p.newLoadKg || 0,
+                newSets: p.newSets || 4,
+                newReps: p.newReps || '10-12',
+                diffReasons: ['Alteração enviada pelo Tá Pago'],
+                status: 'pendente'
+              };
+            });
+        }
+        state.lastSyncAt = 'Nuvem • ' + currentTimeShort();
+        saveState();
+      } catch (err) {
+        console.warn('Falha ao puxar dados do Supabase:', err);
+      }
+      renderApp();
+    }
+
     function resolveReview(reviewId, mode) {
       const revPreview = state.pendingReviews.find(function (r) { return r.id === reviewId; });
       const stPreview = revPreview ? state.students.find(function (s) { return s.id === revPreview.studentId; }) : null;
@@ -832,144 +1388,100 @@
       setTab('financeiro');
     }
 
-    function getExerciseMetrics(ex) {
-      if (ex.setBySetEnabled && Array.isArray(ex.setEntries) && ex.setEntries.length > 0) {
-        const totalVol = ex.setEntries.reduce(function (sum, s) {
-          return sum + (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
-        }, 0);
-        const peakLoad = Math.max.apply(null, ex.setEntries.map(function (s) {
-          return Number(s.weightKg) || 0;
-        }));
-        const chainText = ex.setEntries.map(function (s) {
-          return 'S' + s.setNumber + ': ' + s.weightKg + 'kg×' + s.reps;
-        }).join(' → ');
-        const avgRpe = (
-          ex.setEntries.reduce(function (sum, s) { return sum + (Number(s.rpe) || 0); }, 0) / ex.setEntries.length
-        ).toFixed(1);
-        return {
-          volumeKg: Math.round(totalVol),
-          peakLoadKg: peakLoad,
-          avgRpe: Number(avgRpe),
-          summaryText: ex.setEntries.length + ' séries (' + chainText + ')'
-        };
-      }
-      const s = Number(ex.sets) || 3;
-      const r = parseInt(String(ex.reps).split('-').pop(), 10) || 10;
-      const w = Number(ex.loadKg) || 0;
-      return {
-        volumeKg: Math.round(s * r * w),
-        peakLoadKg: w,
-        avgRpe: Number(ex.rpe) || 7.5,
-        summaryText: s + ' séries × ' + ex.reps + ' reps @ ' + w + ' kg'
-      };
+
+    function toggleNewAgendaForm() {
+      state.addingNewAgenda = !state.addingNewAgenda;
+      saveState();
+      renderApp();
     }
 
-    function getStudentFatigueReadout(student) {
-      const metricId = student.fatigueMetric || 'volume_semanal';
-      const exMetrics = (student.exercises || []).map(getExerciseMetrics);
-      const totalVolume = exMetrics.reduce(function (a, b) { return a + b.volumeKg; }, 0);
-      const maxRpe = exMetrics.length ? Math.max.apply(null, exMetrics.map(function (m) { return m.avgRpe; })) : 7.0;
-      const cardioMin = (student.cardioWorkouts || []).reduce(function (a, c) { return a + (Number(c.durationMin) || 0); }, 0);
-      const cardioSrpe = (student.cardioWorkouts || []).reduce(function (a, c) {
-        return a + (Number(c.durationMin) || 0) * (Number(c.rpe) || 7);
-      }, 0);
-      const strengthSrpe = (student.workoutLogs || []).reduce(function (a, l) {
-        return a + (Number(l.durationMin) || 45) * (Number(l.sessionRpe) || 8);
-      }, 0);
+    function submitNewAgendaForm(e) {
+      e.preventDefault();
+      const dateEl = document.getElementById('agDate');
+      const rawDate = (dateEl && dateEl.value ? dateEl.value : '').trim();
+      const timeVal = (document.getElementById('agTime').value || '').trim() || '08:00';
+      const studentId = document.getElementById('agStudentId').value;
+      const titleVal = (document.getElementById('agTitle').value || '').trim() || 'Aula Avulsa / Presencial';
+      const statusVal = document.getElementById('agStatus').value || 'Agendado';
+      const originVal = document.getElementById('agOrigin').value || 'Personal';
+      const notesVal = (document.getElementById('agNotes').value || '').trim();
+      const repeatEl = document.getElementById('agRepeatWeeks');
+      const weeksCount = Math.max(1, Math.min(52, parseInt(repeatEl && repeatEl.value ? repeatEl.value : '1', 10) || 1));
 
-      if (metricId === 'volume_semanal') {
-        return {
-          headline: totalVolume.toLocaleString('pt-BR') + ' kg·reps',
-          pct: Math.min(100, Math.max(12, Math.round((totalVolume / 9000) * 100))),
-          detail: 'Soma do volume de força (inclui série a série) + ' + cardioMin + ' min de cardio.'
-        };
+      const st = state.students.find(function (s) { return s.id === studentId; }) || state.students[0];
+      const bCfg = st && st.billingConfig ? st.billingConfig : { model: 'mensal' };
+      const isChargeable = (statusVal === 'Falta Cobrada') || (bCfg.model === 'por_aula' && (statusVal === 'Concluído' || statusVal === 'Falta Cobrada'));
+
+      let baseDate = new Date();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+        const parts = rawDate.split('-');
+        baseDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
       }
-      if (metricId === 'rpe') {
-        return {
-          headline: 'PSE Pico ' + maxRpe + ' / 10',
-          pct: Math.min(100, Math.max(15, Math.round((maxRpe / 10) * 100))),
-          detail: 'Monitora percepção subjetiva de esforço e proximidade da falha.'
-        };
+
+      const createdItems = [];
+
+      for (let w = 0; w < weeksCount; w++) {
+        const dt = new Date(baseDate.getTime());
+        dt.setDate(baseDate.getDate() + (w * 7));
+        const brShort = dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+        const fullDate = dt.toLocaleDateString('pt-BR');
+        const isoDate = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+        const dateTag = weeksCount > 1
+          ? ' (Sem ' + (w + 1) + '/' + weeksCount + ' • ' + brShort + ')'
+          : ' (' + brShort + ')';
+        const itemId = 'ag-' + Date.now() + '-' + w;
+
+        createdItems.push({
+          id: itemId,
+          time: timeVal,
+          date: fullDate,
+          isoDate: isoDate,
+          weekIndex: w + 1,
+          totalWeeks: weeksCount,
+          studentId: st ? st.id : 'alu-1',
+          title: titleVal + dateTag,
+          status: w === 0 ? statusVal : 'Agendado',
+          origin: originVal,
+          notes: notesVal
+            ? (notesVal + ' • Data: ' + fullDate + (weeksCount > 1 ? ' (Sem ' + (w + 1) + '/' + weeksCount + ')' : ''))
+            : (weeksCount > 1
+              ? 'Aula recorrente semana ' + (w + 1) + ' de ' + weeksCount + ' — Data: ' + fullDate
+              : 'Agendada para ' + fullDate + ' às ' + timeVal),
+          billingReady: w === 0 ? !!isChargeable : false
+        });
       }
-      if (metricId === 'srpe') {
-        const totalUa = Math.round(strengthSrpe + cardioSrpe);
-        return {
-          headline: totalUa.toLocaleString('pt-BR') + ' UA (sRPE)',
-          pct: Math.min(100, Math.max(15, Math.round((totalUa / 2500) * 100))),
-          detail: 'Carga interna combinada (duração × PSE) de força e cardio (' + cardioMin + ' min).'
-        };
-      }
-      if (metricId === 'queda_carga') {
-        return {
-          headline: 'Carga Estável / Progressiva',
-          pct: 34,
-          detail: 'Comparação entre carga atual e referência anterior sem queda crítica.'
-        };
-      }
-      return {
-        headline: ((student.exercises || []).length + (student.cardioWorkouts || []).length) + ' estímulos ativos',
-        pct: 62,
-        detail: 'Frequência semanal e janela de recuperação entre sessões.'
-      };
+
+      const firstFullDate = createdItems[0].date;
+      const logText = weeksCount > 1
+        ? (weeksCount + ' aulas criadas a partir de ' + firstFullDate + ' às ' + timeVal + ' para ' + (st ? st.name : 'Aluno'))
+        : ('Aula agendada para ' + firstFullDate + ' às ' + timeVal + ' para ' + (st ? st.name : 'Aluno'));
+
+      applyAction(originVal, logText, function () {
+        createdItems.slice().reverse().forEach(function (it) {
+          state.agenda.unshift(it);
+        });
+        state.agenda.sort(function (a, b) {
+          return String(a.time || '').localeCompare(String(b.time || ''));
+        });
+        state.addingNewAgenda = false;
+      }, {
+        type: 'upsert_agenda',
+        id: createdItems[0].id,
+        linkId: st ? st.id : 'alu-1',
+        eventDate: createdItems[0].isoDate,
+        eventTime: timeVal,
+        title: createdItems[0].title,
+        status: createdItems[0].status,
+        billingReady: createdItems[0].billingReady,
+        recurringWeeks: weeksCount,
+        items: createdItems
+      });
     }
 
-    function renderTopHeader() {
-      const pendingCount = state.syncQueue.length;
-      const reviewCount = state.pendingReviews.length;
-      const navItems = [
-        { id: 'hoje', label: 'Hoje / Agenda', badge: state.agenda.length },
-        { id: 'alunos', label: 'Alunos & Fichas', badge: reviewCount || state.students.length },
-        { id: 'financeiro', label: 'Financeiro', badge: null },
-        { id: 'comercial', label: 'Sync & Comercial', badge: null }
-      ];
-
-      return [
-        '<header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-20">',
-        '  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">',
-        '    <div class="flex items-center gap-3">',
-        '      <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-brand-600 to-violet-600 text-white font-extrabold text-base flex items-center justify-center shadow-sm">AP</div>',
-        '      <div>',
-        '        <div class="flex items-center gap-2 flex-wrap">',
-        '          <h1 class="text-lg sm:text-xl font-extrabold tracking-tight">Anotaí Personal</h1>',
-        '          <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400 border border-pago-500/25">Tá Pago Bilateral</span>',
-        '        </div>',
-        '        <p class="text-xs text-slate-500 dark:text-slate-400">Gestão, anamnese, bioimpedância, cardio &amp; telemetria • Sync: ' + state.lastSyncAt + '</p>',
-        '      </div>',
-        '    </div>',
-        '    <div class="flex items-center gap-2 flex-wrap">',
-        '      <span class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border ' + (state.isOnline ? 'bg-pago-50 text-pago-700 border-pago-500/30 dark:bg-pago-500/15 dark:text-pago-400' : 'bg-rose-50 text-rose-700 border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-400') + '">',
-        '        <span class="w-2 h-2 rounded-full ' + (state.isOnline ? 'bg-pago-500' : 'bg-rose-500') + '"></span>',
-        '        ' + (state.isOnline ? 'Online' : 'Offline'),
-        '      </span>',
-        '      <button onclick="toggleConnection()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.isOnline ? 'Modo Offline' : 'Voltar Online') + '</button>',
-        '      <button onclick="syncNow()" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 border border-brand-500/25 hover:bg-brand-100 transition">Sincronizar Agora (' + pendingCount + ')</button>',
-        '      <button onclick="toggleTheme()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.theme === 'dark' ? '☀️ Claro' : '🌙 Escuro') + '</button>' + (state.cloudUser ? ' <button onclick="handleCloudLogout()" class="text-xs font-bold px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition">Sair</button>' : ' <button onclick="state.demoBypass=false; renderApp();" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition">Entrar / Nuvem</button>') + '',
-        '    </div>',
-        '  </div>',
-        '  <div class="max-w-7xl mx-auto px-4 sm:px-6 pb-3 flex items-center gap-1.5 overflow-x-auto">',
-        navItems.map(function (t) {
-          const active = state.activeTab === t.id;
-          return '<button onclick="setTab(\'' + t.id + '\')" class="px-4 py-2 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition ' + (active ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800') + '">' +
-            '<span>' + t.label + '</span>' +
-            (t.badge !== null ? '<span class="text-xs px-2 py-0.5 rounded-full ' + (active ? 'bg-white/20 text-white' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300') + '">' + t.badge + '</span>' : '') +
-          '</button>';
-        }).join(''),
-        '  </div>',
-        '</header>'
-      ].join('\n');
-    }
-
-    function agendaStatusBadgeClass(status) {
-      if (status === 'Concluído' || status === 'Confirmado') {
-        return 'bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400';
-      }
-      if (status === 'Falta Cobrada' || status === 'Cancelada pelo Personal') {
-        return 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400';
-      }
-      if (status === 'Falta Justificada' || status === 'Remarcado' || status === 'Pendente Revisão') {
-        return 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400';
-      }
-      return 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+    function removeAgendaItem(agendaId) {
+      applyAction('Personal', 'Sessão removida da agenda', function () {
+        state.agenda = state.agenda.filter(function (a) { return a.id !== agendaId; });
+      });
     }
 
     function changeAgendaStatus(agendaId, newStatus) {
@@ -1042,77 +1554,6 @@
         status: newStatus,
         billingReady: isChargeablePrev
       } : null);
-    }
-
-    function renderAgendaTab() {
-      const counts = {};
-      AGENDA_STATUS_LIST.forEach(function (st) {
-        counts[st] = state.agenda.filter(function (a) { return a.status === st; }).length;
-      });
-
-      const agendaRows = state.agenda.map(function (item) {
-        const st = state.students.find(function (s) { return s.id === item.studentId; }) || { name: 'Aluno' };
-        const originCls = item.origin === 'Aluno / Tá Pago'
-          ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
-          : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
-        const opts = AGENDA_STATUS_LIST.map(function (opt) {
-          return '<option value="' + opt + '"' + (item.status === opt ? ' selected' : '') + '>' + opt + '</option>';
-        }).join('');
-
-        return [
-          '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-3">',
-          '  <div>',
-          '    <div class="flex items-center gap-2 flex-wrap">',
-          '      <span class="font-extrabold text-sm">' + item.time + '</span>',
-          '      <span class="font-bold text-sm">' + st.name + '</span>',
-          '      <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ' + agendaStatusBadgeClass(item.status) + '">' + item.status + '</span>',
-          '      <span class="text-xs font-semibold px-2 py-0.5 rounded-full ' + originCls + '">' + item.origin + '</span>',
-          (item.billingReady ? '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-pago-100 text-pago-800 dark:bg-pago-500/20 dark:text-pago-300">Pronto p/ Cobrar</span>' : ''),
-          '    </div>',
-          '    <div class="text-xs text-slate-600 dark:text-slate-300 mt-1">' + item.title + '</div>',
-          item.notes ? '<div class="text-xs text-slate-500 mt-0.5">' + item.notes + '</div>' : '',
-          '  </div>',
-          '  <div class="flex items-center gap-2 flex-wrap">',
-          (item.billingReady ? '<button onclick="triggerAgendaChargeIcon(\'' + item.id + '\')" title="Gerar cobrança e link de pagamento" class="px-3 py-2 rounded-xl bg-pago-600 hover:bg-pago-700 text-white text-xs font-bold shadow-sm">💳 Cobrar Aula</button>' : ''),
-          '    <select onchange="changeAgendaStatus(\'' + item.id + '\', this.value)" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">' + opts + '</select>',
-          '  </div>',
-          '</div>'
-        ].join('\n');
-      }).join('\n');
-
-      return [
-        '<div class="space-y-4">',
-        '  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">',
-        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
-        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Agendados / Confirmados</div>',
-        '      <div class="text-2xl font-extrabold text-brand-600 dark:text-brand-400 mt-1">' + ((counts['Agendado'] || 0) + (counts['Confirmado'] || 0)) + '</div>',
-        '      <div class="text-xs text-slate-500 mt-1">Sessões previstas no dia</div>',
-        '    </div>',
-        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
-        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Concluídos</div>',
-        '      <div class="text-2xl font-extrabold text-pago-600 dark:text-pago-400 mt-1">' + (counts['Concluído'] || 0) + '</div>',
-        '      <div class="text-xs text-slate-500 mt-1">Presencial e/ou Tá Pago</div>',
-        '    </div>',
-        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
-        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Falta Cobrada / Cancelada Personal</div>',
-        '      <div class="text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-1">' + ((counts['Falta Cobrada'] || 0) + (counts['Cancelada pelo Personal'] || 0)) + '</div>',
-        '      <div class="text-xs text-slate-500 mt-1">' + (counts['Falta Cobrada'] || 0) + ' falta cobrada • ' + (counts['Cancelada pelo Personal'] || 0) + ' cancelada personal</div>',
-        '    </div>',
-        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
-        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Falta Justificada / Remarcado</div>',
-        '      <div class="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">' + ((counts['Falta Justificada'] || 0) + (counts['Remarcado'] || 0)) + '</div>',
-        '      <div class="text-xs text-slate-500 mt-1">' + (counts['Falta Justificada'] || 0) + ' justificada • ' + (counts['Remarcado'] || 0) + ' remarcado</div>',
-        '    </div>',
-        '  </div>',
-        '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm">',
-        '    <div class="mb-4">',
-        '      <h2 class="text-lg font-extrabold">Agenda do Dia (Status Anotaí)</h2>',
-        '      <p class="text-xs text-slate-500 dark:text-slate-400">Para alunos "Por Aula", alterar status para Concluído ou Falta Cobrada libera o botão rápido de cobrança com link de pagamento.</p>',
-        '    </div>',
-        '    <div class="space-y-3">' + agendaRows + '</div>',
-        '  </div>',
-        '</div>'
-      ].join('\n');
     }
 
     function updateStudentBillingRule(studentId, field, value) {
@@ -1332,6 +1773,270 @@
       })());
     }
 
+    function toggleSetBySet(studentId, exId) {
+      applyAction('Personal', 'Alternou modo série a série / padrão', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex) return;
+        ex.setBySetEnabled = !ex.setBySetEnabled;
+        if (ex.setBySetEnabled && (!ex.setEntries || !ex.setEntries.length)) {
+          ex.setEntries = buildDefaultSetChain(ex.loadKg || 30, ex.reps || '10', ex.rpe || 8, ex.restSec || 90);
+        }
+        ex.lastOrigin = 'Personal';
+        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+      }, (function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        return st ? { type: 'save_template', linkId: st.id, templateId: st.templateId, athleteId: st.athleteId, title: st.workoutTitle, exercises: st.exercises } : null;
+      })());
+    }
+
+    function addSetEntry(studentId, exId) {
+      applyAction('Personal', 'Adicionou série na evolução de carga', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex) return;
+        ex.setEntries = ex.setEntries || [];
+        const prev = ex.setEntries[ex.setEntries.length - 1];
+        const nextNum = ex.setEntries.length + 1;
+        ex.setEntries.push({
+          id: 's-' + Date.now(),
+          setNumber: nextNum,
+          weightKg: prev ? Number(prev.weightKg) + 2.5 : Number(ex.loadKg) || 20,
+          reps: prev ? Number(prev.reps) : 10,
+          rpe: prev ? Number(prev.rpe) : 8.0,
+          restSec: prev ? Number(prev.restSec) : 90,
+          note: 'Progressão'
+        });
+        ex.loadKg = Math.max.apply(null, ex.setEntries.map(function (x) { return Number(x.weightKg) || 0; }));
+        ex.lastOrigin = 'Personal';
+        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+      });
+    }
+
+    function removeSetEntry(studentId, exId, index) {
+      applyAction('Personal', 'Removeu série ' + (index + 1), function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex || !ex.setEntries) return;
+        ex.setEntries.splice(index, 1);
+        ex.setEntries.forEach(function (s, i) { s.setNumber = i + 1; });
+        ex.lastOrigin = 'Personal';
+      });
+    }
+
+    function updateSetEntryField(studentId, exId, index, field, value) {
+      applyAction('Personal', 'Atualizou série ' + (index + 1) + ' (' + field + ')', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
+        if (!ex || !ex.setEntries || !ex.setEntries[index]) return;
+        ex.setEntries[index][field] = field === 'note' ? value : Number(value);
+        if (field === 'weightKg') {
+          ex.loadKg = Math.max.apply(null, ex.setEntries.map(function (x) { return Number(x.weightKg) || 0; }));
+        }
+        ex.lastOrigin = 'Personal';
+        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+      });
+    }
+
+    function addCardioSession(studentId) {
+      const modality = document.getElementById('carModality').value.trim() || 'Corrida / Cardio';
+      const durationMin = Number(document.getElementById('carDuration').value) || 30;
+      const distanceKm = Number(document.getElementById('carDistance').value) || 0;
+      const zone = document.getElementById('carZone').value.trim() || 'Z3';
+      const rpe = Number(document.getElementById('carRpe').value) || 7.5;
+      const origin = document.getElementById('carOrigin').value;
+
+      const stCardio = state.students.find(function (s) { return s.id === studentId; });
+      const cardioPayload = {
+        modality: modality,
+        durationMin: durationMin,
+        distanceKm: distanceKm,
+        zone: zone,
+        calories: Math.round(durationMin * 8.5),
+        rpe: rpe,
+        note: 'Registrado por ' + origin
+      };
+      applyAction(origin, 'Cardio "' + modality + '" (' + durationMin + ' min) salvo', function () {
+        if (!stCardio) return;
+        stCardio.cardioWorkouts.unshift(Object.assign({
+          id: 'car-' + Date.now(),
+          date: '01/12/2026',
+          origin: origin
+        }, cardioPayload));
+      }, stCardio ? {
+        type: 'save_cardio',
+        linkId: stCardio.id,
+        athleteId: stCardio.athleteId,
+        origin: origin,
+        payload: cardioPayload
+      } : null);
+    }
+
+    function addBioimpedanceEntry(studentId) {
+      const weightKg = Number(document.getElementById('bioWeight').value) || 0;
+      const skeletalMuscleKg = Number(document.getElementById('bioMuscle').value) || 0;
+      const bodyFatPct = Number(document.getElementById('bioFat').value) || 0;
+      const visceralFat = Number(document.getElementById('bioVisceral').value) || 0;
+      const bodyWaterPct = Number(document.getElementById('bioWater').value) || 0;
+      const origin = document.getElementById('bioOrigin').value;
+
+      const stBio = state.students.find(function (s) { return s.id === studentId; });
+      applyAction(origin, 'Bioimpedância (' + weightKg + ' kg / ' + bodyFatPct + '% gord.) salva', function () {
+        if (!stBio) return;
+        stBio.bioimpedance.push({
+          id: 'bio-' + Date.now(),
+          date: '01/12/2026',
+          weightKg: weightKg,
+          skeletalMuscleKg: skeletalMuscleKg,
+          bodyFatPct: bodyFatPct,
+          visceralFat: visceralFat,
+          basalMetabolismKcal: 1450,
+          bodyWaterPct: bodyWaterPct,
+          origin: origin,
+          note: 'Lançado por ' + origin
+        });
+      }, stBio ? {
+        type: 'save_measurement',
+        linkId: stBio.id,
+        athleteId: stBio.athleteId,
+        origin: origin,
+        weightKg: weightKg,
+        muscleKg: skeletalMuscleKg,
+        bodyFatPct: bodyFatPct,
+        visceralFat: visceralFat,
+        bodyWaterPct: bodyWaterPct,
+        notes: 'Lançado por ' + origin
+      } : null);
+    }
+
+    function simulateTapagoWorkout(studentId) {
+      applyAction('Aluno / Tá Pago', 'Aluno enviou alteração no dia via Tá Pago (aguarda revisão)', function () {
+        const st = state.students.find(function (s) { return s.id === studentId; });
+        if (!st) return;
+        st.unreadStudentWorkout = true;
+        st.lastSyncLabel = 'Hoje, ' + currentTimeShort() + ' (Aluno / Tá Pago)';
+        const baseEx = st.exercises[0];
+        const nextLoad = Number(baseEx ? baseEx.loadKg : 50) + 5;
+
+        state.pendingReviews.unshift({
+          id: 'rev-' + Date.now(),
+          studentId: st.id,
+          studentName: st.name,
+          date: '01/12/2026',
+          time: currentTimeShort(),
+          contextCode: st.taPagoCode || 'PERS-GAB01',
+          exerciseId: baseEx ? baseEx.id : 'ex-1',
+          exerciseName: baseEx ? baseEx.name : 'Exercício',
+          prescribedText: baseEx ? (baseEx.sets + ' séries • Carga ' + baseEx.loadKg + ' kg') : 'Prescrição atual',
+          executedText: 'Executado no dia com ' + nextLoad + ' kg (ajuste pontual no Tá Pago)',
+          newExerciseName: baseEx ? baseEx.name : 'Exercício',
+          newLoadKg: nextLoad,
+          newSets: baseEx ? baseEx.sets : 4,
+          newReps: baseEx ? baseEx.reps : '10-12',
+          diffReasons: ['Carga alterada no dia (+5 kg)'],
+          status: 'pendente'
+        });
+
+        st.workoutLogs.unshift({
+          id: 'log-' + Date.now(),
+          date: '01/12/2026',
+          time: currentTimeShort(),
+          title: 'Treino no Dia (Tá Pago — Pendente Revisão)',
+          origin: 'Aluno / Tá Pago',
+          durationMin: 55,
+          sessionRpe: 8.5
+        });
+      });
+    }
+
+    function changeFatigueMetric(studentId, val) {
+      applyAction('Personal', 'Critério de fadiga alterado', function () {
+        const s = state.students.find(function (x) { return x.id === studentId; });
+        if (s) s.fatigueMetric = val;
+      }, { type: 'update_link_config', linkId: studentId, fields: { fatigue_metric: val } });
+    }
+
+    function getExerciseMetrics(ex) {
+      if (ex.setBySetEnabled && Array.isArray(ex.setEntries) && ex.setEntries.length > 0) {
+        const totalVol = ex.setEntries.reduce(function (sum, s) {
+          return sum + (Number(s.weightKg) || 0) * (Number(s.reps) || 0);
+        }, 0);
+        const peakLoad = Math.max.apply(null, ex.setEntries.map(function (s) {
+          return Number(s.weightKg) || 0;
+        }));
+        const chainText = ex.setEntries.map(function (s) {
+          return 'S' + s.setNumber + ': ' + s.weightKg + 'kg×' + s.reps;
+        }).join(' → ');
+        const avgRpe = (
+          ex.setEntries.reduce(function (sum, s) { return sum + (Number(s.rpe) || 0); }, 0) / ex.setEntries.length
+        ).toFixed(1);
+        return {
+          volumeKg: Math.round(totalVol),
+          peakLoadKg: peakLoad,
+          avgRpe: Number(avgRpe),
+          summaryText: ex.setEntries.length + ' séries (' + chainText + ')'
+        };
+      }
+      const s = Number(ex.sets) || 3;
+      const r = parseInt(String(ex.reps).split('-').pop(), 10) || 10;
+      const w = Number(ex.loadKg) || 0;
+      return {
+        volumeKg: Math.round(s * r * w),
+        peakLoadKg: w,
+        avgRpe: Number(ex.rpe) || 7.5,
+        summaryText: s + ' séries × ' + ex.reps + ' reps @ ' + w + ' kg'
+      };
+    }
+
+    function getStudentFatigueReadout(student) {
+      const metricId = student.fatigueMetric || 'volume_semanal';
+      const exMetrics = (student.exercises || []).map(getExerciseMetrics);
+      const totalVolume = exMetrics.reduce(function (a, b) { return a + b.volumeKg; }, 0);
+      const maxRpe = exMetrics.length ? Math.max.apply(null, exMetrics.map(function (m) { return m.avgRpe; })) : 7.0;
+      const cardioMin = (student.cardioWorkouts || []).reduce(function (a, c) { return a + (Number(c.durationMin) || 0); }, 0);
+      const cardioSrpe = (student.cardioWorkouts || []).reduce(function (a, c) {
+        return a + (Number(c.durationMin) || 0) * (Number(c.rpe) || 7);
+      }, 0);
+      const strengthSrpe = (student.workoutLogs || []).reduce(function (a, l) {
+        return a + (Number(l.durationMin) || 45) * (Number(l.sessionRpe) || 8);
+      }, 0);
+
+      if (metricId === 'volume_semanal') {
+        return {
+          headline: totalVolume.toLocaleString('pt-BR') + ' kg·reps',
+          pct: Math.min(100, Math.max(12, Math.round((totalVolume / 9000) * 100))),
+          detail: 'Soma do volume de força (inclui série a série) + ' + cardioMin + ' min de cardio.'
+        };
+      }
+      if (metricId === 'rpe') {
+        return {
+          headline: 'PSE Pico ' + maxRpe + ' / 10',
+          pct: Math.min(100, Math.max(15, Math.round((maxRpe / 10) * 100))),
+          detail: 'Monitora percepção subjetiva de esforço e proximidade da falha.'
+        };
+      }
+      if (metricId === 'srpe') {
+        const totalUa = Math.round(strengthSrpe + cardioSrpe);
+        return {
+          headline: totalUa.toLocaleString('pt-BR') + ' UA (sRPE)',
+          pct: Math.min(100, Math.max(15, Math.round((totalUa / 2500) * 100))),
+          detail: 'Carga interna combinada (duração × PSE) de força e cardio (' + cardioMin + ' min).'
+        };
+      }
+      if (metricId === 'queda_carga') {
+        return {
+          headline: 'Carga Estável / Progressiva',
+          pct: 34,
+          detail: 'Comparação entre carga atual e referência anterior sem queda crítica.'
+        };
+      }
+      return {
+        headline: ((student.exercises || []).length + (student.cardioWorkouts || []).length) + ' estímulos ativos',
+        pct: 62,
+        detail: 'Frequência semanal e janela de recuperação entre sessões.'
+      };
+    }
+
     function computePsiFinanceBuckets() {
       const p = state.financePeriod;
       const isAll = p === 'ALL';
@@ -1376,6 +2081,175 @@
         VENCIDAS_ANTERIORES: { amount: sumFn(vencidasAnterioresList), items: vencidasAnterioresList, count: vencidasAnterioresList.length },
         TICKET_MEDIO: { amount: ticketMedio, items: totalPrevistoList, count: activeStudentsCount }
       };
+    }
+
+    function agendaStatusBadgeClass(status) {
+      if (status === 'Concluído' || status === 'Confirmado') {
+        return 'bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400';
+      }
+      if (status === 'Falta Cobrada' || status === 'Cancelada pelo Personal') {
+        return 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400';
+      }
+      if (status === 'Falta Justificada' || status === 'Remarcado' || status === 'Pendente Revisão') {
+        return 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400';
+      }
+      return 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+    }
+
+    function renderTopHeader() {
+      const pendingCount = state.syncQueue.length;
+      const reviewCount = state.pendingReviews.length;
+      const navItems = [
+        { id: 'hoje', label: 'Hoje / Agenda', badge: state.agenda.length },
+        { id: 'alunos', label: 'Alunos & Fichas', badge: reviewCount || state.students.length },
+        { id: 'financeiro', label: 'Financeiro', badge: null },
+        { id: 'comercial', label: 'Sync & Comercial', badge: null }
+      ];
+
+      const authBtn = state.cloudUser
+        ? '<button onclick="handleCloudLogout()" class="text-xs font-bold px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition">Sair</button>'
+        : '<button onclick="state.demoBypass=false; renderApp();" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition">Entrar / Nuvem</button>';
+
+      return [
+        '<header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-20">',
+        '  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">',
+        '    <div class="flex items-center gap-3">',
+        '      <img src="./icons/icon-192.png" alt="Anotaí Personal" class="w-11 h-11 rounded-xl object-cover shadow-sm border border-indigo-500/20" />',
+        '      <div>',
+        '        <div class="flex items-center gap-2 flex-wrap">',
+        '          <h1 class="text-lg sm:text-xl font-extrabold tracking-tight">Anotaí Personal</h1>',
+        '',
+        '        </div>',
+        '        <p class="text-xs text-slate-500 dark:text-slate-400">Gestão, anamnese, bioimpedância, cardio &amp; telemetria • Sync: ' + state.lastSyncAt + '</p>',
+        '      </div>',
+        '    </div>',
+        '    <div class="flex items-center gap-2 flex-wrap">',
+        '      <span class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full border ' + (state.isOnline ? 'bg-pago-50 text-pago-700 border-pago-500/30 dark:bg-pago-500/15 dark:text-pago-400' : 'bg-rose-50 text-rose-700 border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-400') + '">',
+        '        <span class="w-2 h-2 rounded-full ' + (state.isOnline ? 'bg-pago-500' : 'bg-rose-500') + '"></span>',
+        '        ' + (state.isOnline ? 'Online' : 'Offline'),
+        '      </span>',
+        '      <button onclick="toggleConnection()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.isOnline ? 'Modo Offline' : 'Voltar Online') + '</button>',
+        '      <button onclick="syncNow()" class="text-xs font-bold px-3 py-2 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 border border-brand-500/25 hover:bg-brand-100 transition">Sincronizar Agora (' + pendingCount + ')</button>',
+        '      <button onclick="toggleTheme()" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-brand-500 transition">' + (state.theme === 'dark' ? '☀️ Claro' : '🌙 Escuro') + '</button>',
+        authBtn,
+        '    </div>',
+        '  </div>',
+        '  <div class="max-w-7xl mx-auto px-4 sm:px-6 pb-3 flex items-center gap-1.5 overflow-x-auto">',
+        navItems.map(function (t) {
+          const active = state.activeTab === t.id;
+          return '<button onclick="setTab(\'' + t.id + '\')" class="px-4 py-2 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition ' + (active ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800') + '">' +
+            '<span>' + t.label + '</span>' +
+            (t.badge !== null ? '<span class="text-xs px-2 py-0.5 rounded-full ' + (active ? 'bg-white/20 text-white' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300') + '">' + t.badge + '</span>' : '') +
+          '</button>';
+        }).join(''),
+        '  </div>',
+        '</header>'
+      ].join('\n');
+    }
+
+    function renderAgendaTab() {
+      const counts = {};
+      AGENDA_STATUS_LIST.forEach(function (st) {
+        counts[st] = state.agenda.filter(function (a) { return a.status === st; }).length;
+      });
+
+      const agendaRows = state.agenda.map(function (item) {
+        const st = state.students.find(function (s) { return s.id === item.studentId; }) || { name: 'Aluno' };
+        const originCls = item.origin === 'Aluno / Tá Pago'
+          ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
+          : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+        const opts = AGENDA_STATUS_LIST.map(function (opt) {
+          return '<option value="' + opt + '"' + (item.status === opt ? ' selected' : '') + '>' + opt + '</option>';
+        }).join('');
+
+        return [
+          '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-3">',
+          '  <div>',
+          '    <div class="flex items-center gap-2 flex-wrap">',
+          '      <span class="font-extrabold text-sm">' + item.time + '</span>',
+          '      <span class="font-bold text-sm">' + st.name + '</span>',
+          '      <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ' + agendaStatusBadgeClass(item.status) + '">' + item.status + '</span>',
+          '      <span class="text-xs font-semibold px-2 py-0.5 rounded-full ' + originCls + '">' + item.origin + '</span>',
+          (item.billingReady ? '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-pago-100 text-pago-800 dark:bg-pago-500/20 dark:text-pago-300">Pronto p/ Cobrar</span>' : ''),
+          '    </div>',
+          '    <div class="text-xs text-slate-600 dark:text-slate-300 mt-1">' + item.title + '</div>',
+          (item.notes ? '<div class="text-xs text-slate-500 mt-0.5">' + item.notes + '</div>' : ''),
+          '  </div>',
+          '  <div class="flex items-center gap-2 flex-wrap">',
+          (item.billingReady ? '<button onclick="triggerAgendaChargeIcon(\'' + item.id + '\')" title="Gerar cobrança e link de pagamento" class="px-3 py-2 rounded-xl bg-pago-600 hover:bg-pago-700 text-white text-xs font-bold shadow-sm">💳 Cobrar Aula</button>' : ''),
+          '    <select onchange="changeAgendaStatus(\'' + item.id + '\', this.value)" class="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">' + opts + '</select>',
+          '    <button type="button" onclick="removeAgendaItem(\'' + item.id + '\')" title="Remover aula" class="px-2.5 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>',
+          '  </div>',
+          '</div>'
+        ].join('\n');
+      }).join('\n');
+
+      const studentOpts = state.students.map(function (s) {
+        return '<option value="' + s.id + '">' + s.name + '</option>';
+      }).join('');
+      const statusOpts = AGENDA_STATUS_LIST.map(function (st) {
+        return '<option value="' + st + '">' + st + '</option>';
+      }).join('');
+
+      const newAgendaFormHtml = state.addingNewAgenda ? [
+        '<form onsubmit="submitNewAgendaForm(event)" class="mb-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3 text-xs">',
+        '  <div class="font-bold text-brand-600 dark:text-brand-400">Inserir Nova Aula na Agenda</div>',
+        '  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">',
+        '    <label class="space-y-1"><span class="text-slate-500 font-semibold">Data (Calendário)</span><input id="agDate" type="date" required value="2026-12-01" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold" /></label>',
+        '    <label class="space-y-1"><span class="text-slate-500 font-semibold">Horário</span><input id="agTime" type="time" required value="08:00" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold" /></label>',
+        '    <label class="space-y-1"><span class="text-slate-500 font-semibold">Aluno</span><select id="agStudentId" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold">' + studentOpts + '</select></label>',
+        '    <label class="space-y-1"><span class="text-slate-500 font-semibold">Descrição / Tipo</span><input id="agTitle" type="text" required placeholder="Ex.: Aula Avulsa — Força" value="Aula Avulsa / Presencial" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+        '    <label class="space-y-1"><span class="text-slate-500 font-semibold">Repetir (Semanas)</span><select id="agRepeatWeeks" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="1" selected>Aula avulsa / 1 data</option><option value="2">2 semanas</option><option value="4">4 semanas (1 mês)</option><option value="8">8 semanas</option><option value="12">12 semanas</option></select></label>',
+        '    <label class="space-y-1"><span class="text-slate-500 font-semibold">Status</span><select id="agStatus" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold">' + statusOpts + '</select></label>',
+        '    <label class="space-y-1"><span class="text-slate-500 font-semibold">Origem</span><select id="agOrigin" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="Personal">Personal</option><option value="Aluno / Tá Pago">Aluno / Tá Pago</option></select></label>',
+        '  </div>',
+        '  <div class="flex flex-wrap items-center justify-between gap-2">',
+        '    <input id="agNotes" type="text" placeholder="Observações da aula (opcional)..." class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '    <div class="flex items-center gap-2">',
+        '      <button type="submit" class="px-4 py-2 rounded-xl bg-pago-600 hover:bg-pago-700 text-white font-bold">Salvar Aula</button>',
+        '      <button type="button" onclick="toggleNewAgendaForm()" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">Cancelar</button>',
+        '    </div>',
+        '  </div>',
+        '</form>'
+      ].join('\n') : '';
+
+      return [
+        '<div class="space-y-4">',
+        '  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Agendados / Confirmados</div>',
+        '      <div class="text-2xl font-extrabold text-brand-600 dark:text-brand-400 mt-1">' + ((counts['Agendado'] || 0) + (counts['Confirmado'] || 0)) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">Sessões previstas no dia</div>',
+        '    </div>',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Concluídos</div>',
+        '      <div class="text-2xl font-extrabold text-pago-600 dark:text-pago-400 mt-1">' + (counts['Concluído'] || 0) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">Presencial e/ou Tá Pago</div>',
+        '    </div>',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Falta Cobrada / Cancelada Personal</div>',
+        '      <div class="text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-1">' + ((counts['Falta Cobrada'] || 0) + (counts['Cancelada pelo Personal'] || 0)) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">' + (counts['Falta Cobrada'] || 0) + ' falta cobrada • ' + (counts['Cancelada pelo Personal'] || 0) + ' cancelada personal</div>',
+        '    </div>',
+        '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '      <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Falta Justificada / Remarcado</div>',
+        '      <div class="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">' + ((counts['Falta Justificada'] || 0) + (counts['Remarcado'] || 0)) + '</div>',
+        '      <div class="text-xs text-slate-500 mt-1">' + (counts['Falta Justificada'] || 0) + ' justificada • ' + (counts['Remarcado'] || 0) + ' remarcado</div>',
+        '    </div>',
+        '  </div>',
+        '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm">',
+        '    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">',
+        '      <div>',
+        '        <h2 class="text-lg font-extrabold">Agenda do Dia (Status Anotaí)</h2>',
+        '        <p class="text-xs text-slate-500 dark:text-slate-400">Adicione novas aulas, altere status e gere cobrança para alunos "Por Aula" ou faltas cobradas.</p>',
+        '      </div>',
+        '      <button type="button" onclick="toggleNewAgendaForm()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition">+ Nova Aula</button>',
+        '    </div>',
+        newAgendaFormHtml,
+        '    <div class="space-y-3">' + agendaRows + '</div>',
+        '  </div>',
+        '</div>'
+      ].join('\n');
     }
 
     function renderFinanceiroTab() {
@@ -1630,189 +2504,6 @@
       ].join('\n');
     }
 
-    function toggleSetBySet(studentId, exId) {
-      applyAction('Personal', 'Alternou modo série a série / padrão', function () {
-        const st = state.students.find(function (s) { return s.id === studentId; });
-        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
-        if (!ex) return;
-        ex.setBySetEnabled = !ex.setBySetEnabled;
-        if (ex.setBySetEnabled && (!ex.setEntries || !ex.setEntries.length)) {
-          ex.setEntries = buildDefaultSetChain(ex.loadKg || 30, ex.reps || '10', ex.rpe || 8, ex.restSec || 90);
-        }
-        ex.lastOrigin = 'Personal';
-        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
-      }, (function () {
-        const st = state.students.find(function (s) { return s.id === studentId; });
-        return st ? { type: 'save_template', linkId: st.id, templateId: st.templateId, athleteId: st.athleteId, title: st.workoutTitle, exercises: st.exercises } : null;
-      })());
-    }
-
-    function addSetEntry(studentId, exId) {
-      applyAction('Personal', 'Adicionou série na evolução de carga', function () {
-        const st = state.students.find(function (s) { return s.id === studentId; });
-        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
-        if (!ex) return;
-        ex.setEntries = ex.setEntries || [];
-        const prev = ex.setEntries[ex.setEntries.length - 1];
-        const nextNum = ex.setEntries.length + 1;
-        ex.setEntries.push({
-          id: 's-' + Date.now(),
-          setNumber: nextNum,
-          weightKg: prev ? Number(prev.weightKg) + 2.5 : Number(ex.loadKg) || 20,
-          reps: prev ? Number(prev.reps) : 10,
-          rpe: prev ? Number(prev.rpe) : 8.0,
-          restSec: prev ? Number(prev.restSec) : 90,
-          note: 'Progressão'
-        });
-        ex.loadKg = Math.max.apply(null, ex.setEntries.map(function (x) { return Number(x.weightKg) || 0; }));
-        ex.lastOrigin = 'Personal';
-        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
-      });
-    }
-
-    function removeSetEntry(studentId, exId, index) {
-      applyAction('Personal', 'Removeu série ' + (index + 1), function () {
-        const st = state.students.find(function (s) { return s.id === studentId; });
-        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
-        if (!ex || !ex.setEntries) return;
-        ex.setEntries.splice(index, 1);
-        ex.setEntries.forEach(function (s, i) { s.setNumber = i + 1; });
-        ex.lastOrigin = 'Personal';
-      });
-    }
-
-    function updateSetEntryField(studentId, exId, index, field, value) {
-      applyAction('Personal', 'Atualizou série ' + (index + 1) + ' (' + field + ')', function () {
-        const st = state.students.find(function (s) { return s.id === studentId; });
-        const ex = st && st.exercises.find(function (e) { return e.id === exId; });
-        if (!ex || !ex.setEntries || !ex.setEntries[index]) return;
-        ex.setEntries[index][field] = field === 'note' ? value : Number(value);
-        if (field === 'weightKg') {
-          ex.loadKg = Math.max.apply(null, ex.setEntries.map(function (x) { return Number(x.weightKg) || 0; }));
-        }
-        ex.lastOrigin = 'Personal';
-        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
-      });
-    }
-
-    function addCardioSession(studentId) {
-      const modality = document.getElementById('carModality').value.trim() || 'Corrida / Cardio';
-      const durationMin = Number(document.getElementById('carDuration').value) || 30;
-      const distanceKm = Number(document.getElementById('carDistance').value) || 0;
-      const zone = document.getElementById('carZone').value.trim() || 'Z3';
-      const rpe = Number(document.getElementById('carRpe').value) || 7.5;
-      const origin = document.getElementById('carOrigin').value;
-
-      const stCardio = state.students.find(function (s) { return s.id === studentId; });
-      const cardioPayload = {
-        modality: modality,
-        durationMin: durationMin,
-        distanceKm: distanceKm,
-        zone: zone,
-        calories: Math.round(durationMin * 8.5),
-        rpe: rpe,
-        note: 'Registrado por ' + origin
-      };
-      applyAction(origin, 'Cardio "' + modality + '" (' + durationMin + ' min) salvo', function () {
-        if (!stCardio) return;
-        stCardio.cardioWorkouts.unshift(Object.assign({
-          id: 'car-' + Date.now(),
-          date: '01/12/2026',
-          origin: origin
-        }, cardioPayload));
-      }, stCardio ? {
-        type: 'save_cardio',
-        linkId: stCardio.id,
-        athleteId: stCardio.athleteId,
-        origin: origin,
-        payload: cardioPayload
-      } : null);
-    }
-
-    function addBioimpedanceEntry(studentId) {
-      const weightKg = Number(document.getElementById('bioWeight').value) || 0;
-      const skeletalMuscleKg = Number(document.getElementById('bioMuscle').value) || 0;
-      const bodyFatPct = Number(document.getElementById('bioFat').value) || 0;
-      const visceralFat = Number(document.getElementById('bioVisceral').value) || 0;
-      const bodyWaterPct = Number(document.getElementById('bioWater').value) || 0;
-      const origin = document.getElementById('bioOrigin').value;
-
-      const stBio = state.students.find(function (s) { return s.id === studentId; });
-      applyAction(origin, 'Bioimpedância (' + weightKg + ' kg / ' + bodyFatPct + '% gord.) salva', function () {
-        if (!stBio) return;
-        stBio.bioimpedance.push({
-          id: 'bio-' + Date.now(),
-          date: '01/12/2026',
-          weightKg: weightKg,
-          skeletalMuscleKg: skeletalMuscleKg,
-          bodyFatPct: bodyFatPct,
-          visceralFat: visceralFat,
-          basalMetabolismKcal: 1450,
-          bodyWaterPct: bodyWaterPct,
-          origin: origin,
-          note: 'Lançado por ' + origin
-        });
-      }, stBio ? {
-        type: 'save_measurement',
-        linkId: stBio.id,
-        athleteId: stBio.athleteId,
-        origin: origin,
-        weightKg: weightKg,
-        muscleKg: skeletalMuscleKg,
-        bodyFatPct: bodyFatPct,
-        visceralFat: visceralFat,
-        bodyWaterPct: bodyWaterPct,
-        notes: 'Lançado por ' + origin
-      } : null);
-    }
-
-    function simulateTapagoWorkout(studentId) {
-      applyAction('Aluno / Tá Pago', 'Aluno enviou alteração no dia via Tá Pago (aguarda revisão)', function () {
-        const st = state.students.find(function (s) { return s.id === studentId; });
-        if (!st) return;
-        st.unreadStudentWorkout = true;
-        st.lastSyncLabel = 'Hoje, ' + currentTimeShort() + ' (Aluno / Tá Pago)';
-        const baseEx = st.exercises[0];
-        const nextLoad = Number(baseEx ? baseEx.loadKg : 50) + 5;
-
-        state.pendingReviews.unshift({
-          id: 'rev-' + Date.now(),
-          studentId: st.id,
-          studentName: st.name,
-          date: '01/12/2026',
-          time: currentTimeShort(),
-          contextCode: st.taPagoCode || 'PERS-GAB01',
-          exerciseId: baseEx ? baseEx.id : 'ex-1',
-          exerciseName: baseEx ? baseEx.name : 'Exercício',
-          prescribedText: baseEx ? (baseEx.sets + ' séries • Carga ' + baseEx.loadKg + ' kg') : 'Prescrição atual',
-          executedText: 'Executado no dia com ' + nextLoad + ' kg (ajuste pontual no Tá Pago)',
-          newExerciseName: baseEx ? baseEx.name : 'Exercício',
-          newLoadKg: nextLoad,
-          newSets: baseEx ? baseEx.sets : 4,
-          newReps: baseEx ? baseEx.reps : '10-12',
-          diffReasons: ['Carga alterada no dia (+5 kg)'],
-          status: 'pendente'
-        });
-
-        st.workoutLogs.unshift({
-          id: 'log-' + Date.now(),
-          date: '01/12/2026',
-          time: currentTimeShort(),
-          title: 'Treino no Dia (Tá Pago — Pendente Revisão)',
-          origin: 'Aluno / Tá Pago',
-          durationMin: 55,
-          sessionRpe: 8.5
-        });
-      });
-    }
-
-    function changeFatigueMetric(studentId, val) {
-      applyAction('Personal', 'Critério de fadiga alterado', function () {
-        const s = state.students.find(function (x) { return x.id === studentId; });
-        if (s) s.fatigueMetric = val;
-      }, { type: 'update_link_config', linkId: studentId, fields: { fatigue_metric: val } });
-    }
-
     function renderAlunosTab() {
       const student = state.students.find(function (s) { return s.id === state.selectedStudentId; }) || state.students[0];
       state.selectedStudentId = student.id;
@@ -1861,6 +2552,27 @@
         ].join('\n');
       }).join('\n');
 
+      const newStudentFormHtml = (!collapsed && state.addingNewStudent)
+        ? [
+            '<form onsubmit="submitNewStudentForm(event)" class="mb-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">',
+            '  <div class="font-bold text-brand-600 dark:text-brand-400">Novo Aluno (Local + Vínculo)</div>',
+            '  <input id="nsName" type="text" required placeholder="Nome completo" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+            '  <input id="nsGoal" type="text" placeholder="Objetivo (ex.: Hipertrofia)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+            '  <input id="nsPhone" type="text" placeholder="WhatsApp" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+            '  <input id="nsWorkoutTitle" type="text" placeholder="Nome da ficha inicial" value="Ficha A — Força & Hipertrofia" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+            '  <div class="grid grid-cols-2 gap-1.5">',
+            '    <select id="nsLevel" class="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"><option value="Iniciante">Iniciante</option><option value="Intermediário" selected>Intermediário</option><option value="Avançado">Avançado</option></select>',
+            '    <select id="nsBillingModel" class="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"><option value="mensal">Mensal</option><option value="por_aula">Por Aula</option><option value="pacote">Pacote</option></select>',
+            '  </div>',
+            '  <input id="nsPrice" type="number" step="0.01" value="650" placeholder="Valor R$" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+            '  <div class="flex gap-1.5 pt-1">',
+            '    <button type="submit" class="flex-1 py-1.5 rounded-lg bg-brand-600 text-white font-bold">Criar</button>',
+            '    <button type="button" onclick="openNewStudentModal()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700">Cancelar</button>',
+            '  </div>',
+            '</form>'
+          ].join('\n')
+        : '';
+
       const reviewBannerHtml = studentReviews.length > 0
         ? '<div class="space-y-2.5 mb-4">' + studentReviews.map(function (rv) {
             return [
@@ -1883,6 +2595,25 @@
             ].join('\n');
           }).join('\n') + '</div>'
         : '';
+
+
+      const pendingOnboardingBannerHtml = student.onboardingPending ? [
+        '<div class="mb-4 rounded-2xl p-4 bg-pago-50/90 dark:bg-pago-500/10 border border-pago-300 dark:border-pago-500/35 space-y-3 text-xs">',
+        '  <div class="flex flex-wrap items-center justify-between gap-2">',
+        '    <div>',
+        '      <span class="font-extrabold text-pago-800 dark:text-pago-300 uppercase tracking-wide">Aluno Vinculado via Código (' + (student.taPagoCode || getPersonalCode()) + ')</span>',
+        '      <div class="text-slate-700 dark:text-slate-200 mt-0.5">Entrou com dados iniciais' + (student.email ? ' (' + student.email + ')' : '') + '. Complete abaixo para finalizar o cadastro do aluno:</div>',
+        '    </div>',
+        '  </div>',
+        '  <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">',
+        '    <input id="onbGoal" type="text" placeholder="Objetivo (ex.: Hipertrofia)" value="' + (student.goal && student.goal !== 'A definir pelo Personal' ? student.goal : '') + '" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '    <select id="onbLevel" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="Iniciante">Iniciante</option><option value="Intermediário" selected>Intermediário</option><option value="Avançado">Avançado</option></select>',
+        '    <input id="onbPhone" type="text" placeholder="WhatsApp" value="' + (student.phone || '') + '" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '    <select id="onbBillingModel" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="mensal">Mensal</option><option value="por_aula">Por Aula</option><option value="pacote">Pacote</option></select>',
+        '  </div>',
+        '  <div><button type="button" onclick="completeStudentOnboarding(\'' + student.id + '\')" class="px-4 py-2 rounded-xl bg-pago-600 hover:bg-pago-700 text-white font-bold">Concluir Cadastro do Aluno</button></div>',
+        '</div>'
+      ].join('\\n') : '';
 
       const subTabsHtml = [
         { id: 'treino', label: 'Treino (Série a Série) & Cardio' },
@@ -1914,16 +2645,18 @@
             ].join('\n');
           }).join('\n');
 
-          const detailBlock = ex.setBySetEnabled ? [
-            '<div class="mt-3 text-xs text-slate-600 dark:text-slate-300">Evolução: <strong>' + m.summaryText + '</strong></div>',
-            '<div class="overflow-x-auto mt-2">',
-            '  <table class="w-full text-xs border-collapse">',
-            '    <thead><tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500"><th class="py-1.5 text-left">Série</th><th class="py-1.5 text-left">Carga (kg)</th><th class="py-1.5 text-left">Reps</th><th class="py-1.5 text-left">PSE</th><th class="py-1.5 text-left">Obs</th><th class="py-1.5 text-right">Ação</th></tr></thead>',
-            '    <tbody>' + setRows + '</tbody>',
-            '  </table>',
-            '</div>',
-            '<button onclick="addSetEntry(\'' + student.id + '\', \'' + ex.id + '\')" class="mt-2.5 px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 text-xs font-bold">+ Adicionar Série</button>'
-          ].join('\n') : '<div class="mt-2 text-xs text-slate-600 dark:text-slate-300">Prescrição padrão: <strong>' + m.summaryText + '</strong> • Descanso: ' + ex.restSec + 's</div>';
+          const detailBlock = ex.setBySetEnabled
+            ? [
+                '<div class="mt-3 text-xs text-slate-600 dark:text-slate-300">Evolução: <strong>' + m.summaryText + '</strong></div>',
+                '<div class="overflow-x-auto mt-2">',
+                '  <table class="w-full text-xs border-collapse">',
+                '    <thead><tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500"><th class="py-1.5 text-left">Série</th><th class="py-1.5 text-left">Carga (kg)</th><th class="py-1.5 text-left">Reps</th><th class="py-1.5 text-left">PSE</th><th class="py-1.5 text-left">Obs</th><th class="py-1.5 text-right">Ação</th></tr></thead>',
+                '    <tbody>' + setRows + '</tbody>',
+                '  </table>',
+                '</div>',
+                '<button onclick="addSetEntry(\'' + student.id + '\', \'' + ex.id + '\')" class="mt-2.5 px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 text-xs font-bold">+ Adicionar Série</button>'
+              ].join('\n')
+            : '<div class="mt-2 text-xs text-slate-600 dark:text-slate-300">Prescrição padrão: <strong>' + m.summaryText + '</strong> • Descanso: ' + ex.restSec + 's</div>';
 
           return [
             '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">',
@@ -1936,7 +2669,10 @@
             '      </div>',
             '      <div class="text-xs text-slate-500 mt-1">Volume: <strong>' + m.volumeKg.toLocaleString('pt-BR') + ' kg·reps</strong> • Pico: <strong>' + m.peakLoadKg + ' kg</strong> • PSE: <strong>' + m.avgRpe + '</strong></div>',
             '    </div>',
-            '    <button onclick="toggleSetBySet(\'' + student.id + '\', \'' + ex.id + '\')" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition ' + (ex.setBySetEnabled ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700') + '">' + (ex.setBySetEnabled ? 'Série a Série: ATIVO' : 'Ativar Série a Série') + '</button> <button onclick="removeExerciseFromStudent(\'' + student.id + '\', \'' + ex.id + '\')" title="Remover exercício" class="px-2.5 py-1.5 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>',
+            '    <div class="flex items-center gap-1.5">',
+            '      <button onclick="toggleSetBySet(\'' + student.id + '\', \'' + ex.id + '\')" class="px-3 py-1.5 rounded-xl border text-xs font-bold transition ' + (ex.setBySetEnabled ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700') + '">' + (ex.setBySetEnabled ? 'Série a Série: ATIVO' : 'Ativar Série a Série') + '</button>',
+            '      <button onclick="removeExerciseFromStudent(\'' + student.id + '\', \'' + ex.id + '\')" title="Remover exercício" class="px-2.5 py-1.5 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>',
+            '    </div>',
             '  </div>',
             detailBlock,
             '</div>'
@@ -1955,7 +2691,7 @@
           '  <div class="flex flex-wrap items-center justify-between gap-2">',
           '    <div class="flex-1 min-w-[220px]">',
           '      <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Ficha Matriz Prescrita (Sincronizada com Tá Pago)</label>',
-          '      <input type="text" value="' + (student.workoutTitle || 'Ficha de Treino') + '" onchange="updateWorkoutTitle('' + student.id + '', this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold" />',
+          '      <input type="text" value="' + (student.workoutTitle || 'Ficha de Treino') + '" onchange="updateWorkoutTitle(\'' + student.id + '\', this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold" />',
           '    </div>',
           '    <span class="text-xs font-semibold text-slate-500">' + student.exercises.length + ' exercício(s)</span>',
           '  </div>',
@@ -1970,7 +2706,7 @@
           '    </div>',
           '    <div class="flex items-center gap-2 mt-2">',
           '      <select id="newExMode" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"><option value="serie_a_serie">Série a Série (Evolução)</option><option value="padrao">Série Padrão</option></select>',
-          '      <button type="button" onclick="addNewExerciseToStudent('' + student.id + '')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold">+ Incluir Exercício</button>',
+          '      <button type="button" onclick="addNewExerciseToStudent(\'' + student.id + '\')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold">+ Incluir Exercício</button>',
           '    </div>',
           '  </div>',
           '</div>'
@@ -2048,7 +2784,7 @@
           '    </div>',
           '  </div>',
           '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs space-y-2">',
-          '    <div class="flex items-center justify-between gap-2"><div class="font-bold text-sm">Anamnese &amp; Restrições (Privado do Personal)</div><button type="button" onclick="saveStudentAnamnesis('' + student.id + '')" class="px-3 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-bold">Salvar Anamnese</button></div>',
+          '    <div class="flex items-center justify-between gap-2"><div class="font-bold text-sm">Anamnese &amp; Restrições (Privado do Personal)</div><button type="button" onclick="saveStudentAnamnesis(\'' + student.id + '\')" class="px-3 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-bold">Salvar Anamnese</button></div>',
           '    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">',
           '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Lesões</span><input id="anamInjuries" type="text" value="' + (student.anamnesis.injuries || '') + '" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
           '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Restrições</span><input id="anamRestrictions" type="text" value="' + (student.anamnesis.restrictions || '') + '" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
@@ -2072,48 +2808,39 @@
         ].join('\n');
       }
 
+      const expandBtnHtml = collapsed
+        ? '<button onclick="toggleStudentSidebar()" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-brand-500 text-xs font-bold">👥 Alunos</button>'
+        : '';
+
+      const sidebarHeaderLeft = !collapsed
+        ? '<div class="flex items-center gap-1.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Alunos (' + state.students.length + ')</span><button onclick="openNewStudentModal()" class="px-2 py-0.5 rounded-lg bg-brand-600 text-white text-[11px] font-bold hover:bg-brand-700">+ Novo</button></div>'
+        : '';
+
       return [
         '<div class="flex flex-col lg:flex-row gap-4 items-start transition-all duration-200">',
         '  <aside class="w-full ' + (collapsed ? 'lg:w-20' : 'lg:w-72') + ' shrink-0 transition-all duration-200">',
         '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200 dark:border-slate-800 shadow-sm">',
         '      <div class="flex items-center ' + (collapsed ? 'justify-center' : 'justify-between') + ' gap-2 mb-3">',
-        (!collapsed ? '<div class="flex items-center gap-1.5"><span class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Alunos (' + state.students.length + ')</span><button onclick="openNewStudentModal()" class="px-2 py-0.5 rounded-lg bg-brand-600 text-white text-[11px] font-bold hover:bg-brand-700">+ Novo</button></div>' : ''),
+        sidebarHeaderLeft,
         '        <button onclick="toggleStudentSidebar()" title="' + (collapsed ? 'Expandir lista de alunos' : 'Recolher lista para a esquerda') + '" class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-brand-500 text-xs font-bold flex items-center gap-1">',
         '          <span>' + (collapsed ? '»' : '« Recolher') + '</span>',
         '        </button>',
         '      </div>',
-        '      ' + (!collapsed && state.addingNewStudent ? [
-        '<form onsubmit="submitNewStudentForm(event)" class="mb-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">',
-        '  <div class="font-bold text-brand-600 dark:text-brand-400">Novo Aluno (Local + Vínculo)</div>',
-        '  <input id="nsName" type="text" required placeholder="Nome completo" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
-        '  <input id="nsGoal" type="text" placeholder="Objetivo (ex.: Hipertrofia)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
-        '  <input id="nsPhone" type="text" placeholder="WhatsApp" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
-        '  <input id="nsWorkoutTitle" type="text" placeholder="Nome da ficha inicial" value="Ficha A — Força & Hipertrofia" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
-        '  <div class="grid grid-cols-2 gap-1.5">',
-        '    <select id="nsLevel" class="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"><option value="Iniciante">Iniciante</option><option value="Intermediário" selected>Intermediário</option><option value="Avançado">Avançado</option></select>',
-        '    <select id="nsBillingModel" class="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"><option value="mensal">Mensal</option><option value="por_aula">Por Aula</option><option value="pacote">Pacote</option></select>',
-        '  </div>',
-        '  <input id="nsPrice" type="number" step="0.01" value="650" placeholder="Valor R$" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
-        '  <div class="flex gap-1.5 pt-1">',
-        '    <button type="submit" class="flex-1 py-1.5 rounded-lg bg-brand-600 text-white font-bold">Criar</button>',
-        '    <button type="button" onclick="openNewStudentModal()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700">Cancelar</button>',
-        '  </div>',
-        '</form>'
-      ].join('') : '') + '
-      <div class="' + (collapsed ? 'grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-1 gap-2' : 'space-y-2') + '">' + sidebarList + '</div>',
+        newStudentFormHtml,
+        '      <div class="' + (collapsed ? 'grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-1 gap-2' : 'space-y-2') + '">' + sidebarList + '</div>',
         '    </div>',
         '  </aside>',
         '  <section class="flex-1 min-w-0 w-full space-y-4">',
         '    <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm">',
         '      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">',
         '        <div class="flex items-center gap-3">',
-        (collapsed ? '<button onclick="toggleStudentSidebar()" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-brand-500 text-xs font-bold">👥 Alunos</button>' : ''),
+        expandBtnHtml,
         '          <div>',
         '            <h2 class="text-xl font-extrabold">' + student.name + '</h2>',
         '            <p class="text-xs text-slate-500 dark:text-slate-400">' + student.goal + ' • Nível: ' + student.level + ' • Vínculo Tá Pago: <strong>' + student.taPagoCode + '</strong></p>',
         '          </div>',
         '        </div>',
-        '        <button onclick="simulateTapagoWorkout(\'' + student.id + '\')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition">📲 Simular Alteração no Tá Pago</button>',
+        '        <div class="flex items-center gap-2 flex-wrap"><button type="button" onclick="linkStudentByPersonalCode({ code: \'' + getPersonalCode() + '\', name: \'Aluno Código\', email: \'aluno.novo@email.com\' })" class="px-3 py-2 rounded-xl bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400 border border-pago-500/25 text-xs font-bold hover:bg-pago-100 transition">+ Simular Vínculo Código</button><button onclick="simulateTapagoWorkout(\'' + student.id + '\')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition">📲 Simular Alteração no Tá Pago</button></div>',
         '      </div>',
         '      <div class="mt-4">' + reviewBannerHtml + '</div>',
         '      <div class="flex items-center gap-2 flex-wrap my-4">' + subTabsHtml + '</div>',
@@ -2136,12 +2863,26 @@
         return '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs flex justify-between items-center gap-2"><span><strong>' + l.time + '</strong> — ' + l.text + '</span><span class="font-bold px-2 py-0.5 rounded-full ' + lCls + '">' + l.origin + '</span></div>';
       }).join('\n');
 
+
+      const defaultBackupMail = getDefaultBackupEmail();
+      const emailBackupCardHtml = [
+        '<div class="mt-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5 text-xs">',
+        '  <div class="font-extrabold text-sm">Backup por E-mail</div>',
+        '  <p class="text-slate-500 dark:text-slate-400">Envia um resumo e copia o JSON completo de alunos, agenda e cobranças para o e-mail cadastrado.</p>',
+        '  <div class="flex flex-wrap items-center gap-2">',
+        '    <input id="backupEmailInput" type="email" value="' + defaultBackupMail + '" placeholder="seuemail@dominio.com" class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+        '    <button type="button" onclick="sendWorkspaceBackupEmail()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">✉️ Enviar Backup por E-mail</button>',
+        '  </div>',
+        '</div>'
+      ].join('\\n');
+
       return [
         '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">',
         '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
         '    <h2 class="text-base font-extrabold mb-1">Sincronização Bilateral (Personal ↔ Tá Pago)</h2>',
         '    <p class="text-xs text-slate-500 mb-3">Apenas exercícios e mensurações transitam no vínculo • Itens na fila offline: <strong>' + state.syncQueue.length + '</strong></p>',
         '    <div class="space-y-2">' + queueItems + logItems + '</div>',
+        emailBackupCardHtml,
         '  </div>',
         '  <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">',
         '    <h2 class="text-base font-extrabold mb-1">Estratégia Comercial &amp; Play Store (2 Apps)</h2>',
@@ -2156,385 +2897,27 @@
       ].join('\n');
     }
 
-
-
-    function toIsoDateBR(brDate) {
-      if (!brDate || brDate.indexOf('/') === -1) return new Date().toISOString().slice(0, 10);
-      const p = brDate.split('/');
-      if (p.length !== 3) return new Date().toISOString().slice(0, 10);
-      return p[2] + '-' + p[1].padStart(2, '0') + '-' + p[0].padStart(2, '0');
-    }
-
-    function openNewStudentModal() {
-      state.addingNewStudent = !state.addingNewStudent;
-      saveState();
-      renderApp();
-    }
-
-    function submitNewStudentForm(e) {
-      e.preventDefault();
-      const name = document.getElementById('nsName').value.trim();
-      const goal = document.getElementById('nsGoal').value.trim() || 'Hipertrofia & Condicionamento';
-      const level = document.getElementById('nsLevel').value;
-      const phone = document.getElementById('nsPhone').value.trim();
-      const model = document.getElementById('nsBillingModel').value;
-      const price = parseFloat(document.getElementById('nsPrice').value) || 650;
-      const workoutTitle = document.getElementById('nsWorkoutTitle').value.trim() || 'Ficha A — Base';
-
-      if (!name) return;
-      const initials = name.split(' ').slice(0, 2).map(function (p) { return p[0] || ''; }).join('').toUpperCase() || 'AL';
-      const newId = 'alu-' + Date.now();
-      const code = (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-GAB01';
-
-      applyAction('Personal', 'Novo aluno cadastrado: ' + name, function () {
-        state.students.unshift({
-          id: newId,
-          name: name,
-          age: 30,
-          phone: phone,
-          avatarBg: 'from-brand-600 to-indigo-700',
-          initials: initials,
-          goal: goal,
-          level: level,
-          status: 'Ativo',
-          taPagoLinked: false,
-          taPagoCode: code,
-          unreadStudentWorkout: false,
-          lastSyncLabel: 'Aguardando vínculo Tá Pago (' + code + ')',
-          fatigueMetric: 'volume_semanal',
-          billingConfig: {
-            model: model,
-            lessonPrice: model === 'por_aula' ? price : 140,
-            monthlyPrice: model === 'mensal' ? price : 680,
-            dueDay: 10,
-            closingDaysBefore: 5,
-            packageTotalLessons: 10,
-            packageRemainingLessons: 10,
-            packagePrice: model === 'pacote' ? price : 1100,
-            alertThreshold: 2,
-            autoPaymentLink: 'https://pay.anotaipersonal.app/link/' + newId
-          },
-          anamnesis: {
-            injuries: 'Nenhuma informada.',
-            restrictions: 'Nenhuma informada.',
-            availability: 'A combinar.',
-            notes: ''
-          },
-          bioimpedance: [],
-          workoutTitle: workoutTitle,
-          exercises: [],
-          cardioWorkouts: [],
-          workoutLogs: []
-        });
-        state.selectedStudentId = newId;
-        state.addingNewStudent = false;
-        state.studentSubTab = 'treino';
-      });
-    }
-
-    function updateWorkoutTitle(studentId, newTitle) {
-      const titleClean = (newTitle || '').trim();
-      if (!titleClean) return;
-      const st = state.students.find(function (s) { return s.id === studentId; });
-      if (!st || st.workoutTitle === titleClean) return;
-
-      applyAction('Personal', 'Título da ficha atualizado para "' + titleClean + '"', function () {
-        st.workoutTitle = titleClean;
-      }, {
-        type: 'save_template',
-        linkId: st.id,
-        templateId: st.templateId,
-        athleteId: st.athleteId,
-        title: titleClean,
-        exercises: st.exercises
-      });
-    }
-
-    function addNewExerciseToStudent(studentId) {
-      const name = document.getElementById('newExName').value.trim();
-      const muscle = document.getElementById('newExMuscle').value.trim() || 'Geral';
-      const sets = Number(document.getElementById('newExSets').value) || 4;
-      const reps = document.getElementById('newExReps').value.trim() || '10-12';
-      const loadKg = Number(document.getElementById('newExLoad').value) || 20;
-      const mode = document.getElementById('newExMode').value;
-
-      if (!name) {
-        alert('Informe o nome do exercício.');
-        return;
-      }
-
-      const st = state.students.find(function (s) { return s.id === studentId; });
-      if (!st) return;
-
-      const isSetBySet = mode === 'serie_a_serie';
-      const newEx = {
-        id: 'ex-' + Date.now(),
-        name: name,
-        muscle: muscle,
-        sets: sets,
-        reps: reps,
-        loadKg: loadKg,
-        restSec: 90,
-        rpe: 8.0,
-        refLoadKg: loadKg,
-        setBySetEnabled: isSetBySet,
-        setEntries: buildDefaultSetChain(loadKg, reps, 8.0, 90),
-        lastOrigin: 'Personal',
-        lastUpdated: 'Hoje, ' + currentTimeShort()
-      };
-
-      applyAction('Personal', 'Exercício "' + name + '" adicionado à ficha de ' + st.name, function () {
-        st.exercises.push(newEx);
-      }, {
-        type: 'save_template',
-        linkId: st.id,
-        templateId: st.templateId,
-        athleteId: st.athleteId,
-        title: st.workoutTitle,
-        exercises: st.exercises
-      });
-    }
-
-    function removeExerciseFromStudent(studentId, exId) {
-      const st = state.students.find(function (s) { return s.id === studentId; });
-      if (!st) return;
-      applyAction('Personal', 'Exercício removido da ficha', function () {
-        st.exercises = st.exercises.filter(function (e) { return e.id !== exId; });
-      }, {
-        type: 'save_template',
-        linkId: st.id,
-        templateId: st.templateId,
-        athleteId: st.athleteId,
-        title: st.workoutTitle,
-        exercises: st.exercises
-      });
-    }
-
-    function saveStudentAnamnesis(studentId) {
-      const st = state.students.find(function (s) { return s.id === studentId; });
-      if (!st) return;
-      const injuries = document.getElementById('anamInjuries').value.trim();
-      const restrictions = document.getElementById('anamRestrictions').value.trim();
-      const availability = document.getElementById('anamAvailability').value.trim();
-
-      applyAction('Personal', 'Anamnese privada atualizada para ' + st.name, function () {
-        st.anamnesis = Object.assign({}, st.anamnesis, {
-          injuries: injuries,
-          restrictions: restrictions,
-          availability: availability
-        });
-      }, {
-        type: 'save_anamnesis',
-        linkId: st.id,
-        injuries: injuries,
-        restrictions: restrictions,
-        availability: availability,
-        clinicalNotes: st.anamnesis.notes || ''
-      });
-    }
-
-    function copyPersonalInviteCode() {
-      const code = (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-GAB01';
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code);
-      }
-      alert('Código do Personal copiado: ' + code + '\n\nPasse este código para seu aluno inserir no app Tá Pago.');
-    }
-
-    function shareInviteWhatsapp() {
-      const code = (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-GAB01';
-      const profName = (state.cloudProfile && state.cloudProfile.full_name) || 'seu Personal';
-      const msg = 'Olá! Para acompanhar seus treinos, cargas, cardio e bioimpedância comigo (' + profName + '), abra o app Tá Pago, faça seu cadastro e vincule meu código de Personal: ' + code;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(msg);
-      }
-      alert('Convite com o código ' + code + ' copiado para enviar no WhatsApp:\n\n' + msg);
-    }
-
-    async function handleAuthSubmit(e) {
-      e.preventDefault();
-      state.authError = '';
-      state.authLoading = true;
-      renderApp();
-
-      const email = document.getElementById('authEmail').value.trim();
-      const password = document.getElementById('authPassword').value;
-
-      try {
-        if (state.authMode === 'signup') {
-          const fullName = document.getElementById('authName').value.trim();
-          const phone = document.getElementById('authPhone').value.trim();
-          const res = await window.AnotaiCloud.signUpPersonal(fullName, email, phone, password);
-          if (res.data && res.data.user && !res.data.session) {
-            state.authLoading = false;
-            state.authError = 'Conta criada! Se a confirmação de e-mail estiver ativa no Supabase, verifique seu e-mail ou desative "Confirm email" em Authentication > Providers > Email.';
-            renderApp();
-            return;
-          }
-          state.cloudUser = res.data.user;
-          state.cloudProfile = res.profile;
-        } else {
-          const res = await window.AnotaiCloud.signInPersonal(email, password);
-          state.cloudUser = res.user;
-          state.cloudProfile = res.profile;
-        }
-        state.authLoading = false;
-        state.demoBypass = false;
-        await hydrateFromSupabase();
-      } catch (err) {
-        state.authLoading = false;
-        state.authError = err && err.message ? err.message : 'Erro ao autenticar no Supabase.';
-        renderApp();
-      }
-    }
-
-    async function handleCloudLogout() {
-      if (window.AnotaiCloud) {
-        await window.AnotaiCloud.signOut();
-      }
-      state.cloudUser = null;
-      state.cloudProfile = null;
-      state.demoBypass = false;
-      renderApp();
-    }
-
-    async function hydrateFromSupabase() {
-      if (!window.AnotaiCloud || !state.cloudUser) {
-        renderApp();
-        return;
-      }
-      try {
-        const cloud = await window.AnotaiCloud.pullCloudWorkspace();
-        if (cloud && Array.isArray(cloud.links) && cloud.links.length > 0) {
-          state.students = cloud.links.map(function (lk, idx) {
-            const athleteName = (lk.athlete && lk.athlete.full_name) || ('Aluno ' + (idx + 1));
-            const initials = athleteName.split(' ').slice(0, 2).map(function (p) { return p[0] || ''; }).join('').toUpperCase() || 'AL';
-            const tpl = Array.isArray(lk.templates) && lk.templates[0] ? lk.templates[0] : null;
-            const anam = Array.isArray(lk.anamnesis) ? lk.anamnesis[0] : lk.anamnesis;
-            const linkLogs = (cloud.logs || []).filter(function (lg) { return lg.link_id === lk.id; });
-            const linkBios = (cloud.measurements || []).filter(function (ms) { return ms.link_id === lk.id; });
-
-            return {
-              id: lk.id,
-              athleteId: lk.athlete_id,
-              templateId: tpl ? tpl.id : null,
-              name: athleteName,
-              age: 30,
-              phone: (lk.athlete && lk.athlete.phone) || '',
-              avatarBg: 'from-indigo-600 to-violet-600',
-              initials: initials,
-              goal: 'Acompanhamento Personalizado',
-              level: 'Ativo',
-              status: lk.status === 'active' ? 'Ativo' : 'Pausado',
-              taPagoLinked: true,
-              taPagoCode: (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS-ATIVO',
-              unreadStudentWorkout: linkLogs.some(function (lg) { return lg.review_status === 'pending'; }),
-              lastSyncLabel: 'Nuvem Supabase',
-              fatigueMetric: lk.fatigue_metric || 'volume_semanal',
-              billingConfig: {
-                model: lk.billing_model || 'mensal',
-                lessonPrice: Number(lk.lesson_price) || 140,
-                monthlyPrice: Number(lk.monthly_price) || 680,
-                dueDay: lk.due_day || 10,
-                closingDaysBefore: lk.closing_days_before || 5,
-                packageTotalLessons: lk.package_total || 10,
-                packageRemainingLessons: lk.package_remaining || 0,
-                packagePrice: 1100,
-                alertThreshold: lk.package_alert_threshold != null ? lk.package_alert_threshold : 2,
-                autoPaymentLink: 'https://pay.anotaipersonal.app/link/' + lk.id
-              },
-              anamnesis: {
-                injuries: (anam && anam.injuries) || 'Sem lesões registradas.',
-                restrictions: (anam && anam.restrictions) || 'Sem restrições registradas.',
-                availability: (anam && anam.availability) || 'A definir.',
-                notes: (anam && anam.clinical_notes) || ''
-              },
-              bioimpedance: linkBios.map(function (b) {
-                return {
-                  id: b.id,
-                  date: b.measured_at || '01/12/2026',
-                  weightKg: Number(b.weight_kg) || 0,
-                  skeletalMuscleKg: Number(b.muscle_kg) || 0,
-                  bodyFatPct: Number(b.body_fat_pct) || 0,
-                  visceralFat: Number(b.visceral_fat) || 0,
-                  basalMetabolismKcal: 1500,
-                  bodyWaterPct: Number(b.body_water_pct) || 55,
-                  origin: b.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
-                  note: b.notes || ''
-                };
-              }),
-              workoutTitle: (tpl && tpl.title) || 'Ficha Prescrita',
-              exercises: (tpl && Array.isArray(tpl.exercises)) ? tpl.exercises : [],
-              cardioWorkouts: linkLogs.filter(function (lg) { return lg.workout_type === 'cardio'; }).map(function (lg) {
-                const p = lg.payload || {};
-                return {
-                  id: lg.id,
-                  date: (lg.logged_at || '').slice(0, 10),
-                  modality: p.modality || 'Cardio',
-                  durationMin: p.durationMin || 30,
-                  distanceKm: p.distanceKm || 0,
-                  zone: p.zone || 'Z3',
-                  calories: p.calories || 250,
-                  rpe: p.rpe || 7.5,
-                  origin: lg.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
-                  note: p.note || ''
-                };
-              }),
-              workoutLogs: linkLogs.map(function (lg) {
-                return {
-                  id: lg.id,
-                  date: (lg.logged_at || '').slice(0, 10),
-                  time: 'Sync',
-                  title: (lg.payload && lg.payload.title) || 'Sessão Registrada',
-                  origin: lg.origin === 'athlete_tapago' ? 'Aluno / Tá Pago' : 'Personal',
-                  durationMin: (lg.payload && lg.payload.durationMin) || 50,
-                  sessionRpe: (lg.payload && lg.payload.sessionRpe) || 8
-                };
-              })
-            };
-          });
-
-          state.pendingReviews = (cloud.logs || [])
-            .filter(function (lg) { return lg.review_status === 'pending'; })
-            .map(function (lg) {
-              const st = state.students.find(function (s) { return s.id === lg.link_id; });
-              const p = lg.payload || {};
-              return {
-                id: lg.id,
-                studentId: lg.link_id,
-                studentName: st ? st.name : 'Aluno',
-                date: (lg.logged_at || '').slice(0, 10),
-                time: 'Tá Pago',
-                contextCode: (state.cloudProfile && state.cloudProfile.invite_code) || 'PERS',
-                exerciseId: p.exerciseId || 'ex-1',
-                exerciseName: p.exerciseName || 'Exercício alterado no Tá Pago',
-                prescribedText: p.prescribedText || 'Ficha prescrita',
-                executedText: p.executedText || 'Alteração enviada pelo aluno',
-                newExerciseName: p.newExerciseName || p.exerciseName,
-                newLoadKg: p.newLoadKg || 0,
-                newSets: p.newSets || 4,
-                newReps: p.newReps || '10-12',
-                diffReasons: ['Alteração enviada pelo Tá Pago'],
-                status: 'pendente'
-              };
-            });
-        }
-        state.lastSyncAt = 'Nuvem • ' + currentTimeShort();
-        saveState();
-      } catch (err) {
-        console.warn('Falha ao puxar dados do Supabase:', err);
-      }
-      renderApp();
-    }
-
     function renderAuthScreen() {
       const isSignup = state.authMode === 'signup';
+      const errorBox = state.authError
+        ? '<div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">' + state.authError + '</div>'
+        : '';
+      const nameField = isSignup
+        ? '<div><label class="block text-xs font-bold mb-1">Nome Completo</label><input id="authName" type="text" required placeholder="Ex.: Gabriel Crepaldi" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>'
+        : '';
+      const phoneField = isSignup
+        ? '<div><label class="block text-xs font-bold mb-1">WhatsApp / Telefone</label><input id="authPhone" type="text" placeholder="(16) 99999-9999" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>'
+        : '';
+      const submitLabel = state.authLoading
+        ? 'Conectando...'
+        : (isSignup ? 'Criar Conta & Gerar Meu Código' : 'Entrar no Painel');
+
       return [
         '<div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-indigo-50/50 to-emerald-50/40 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">',
         '  <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-xl space-y-5">',
         '    <div class="flex items-center justify-between">',
         '      <div class="flex items-center gap-3">',
-        '        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-600 to-violet-600 text-white font-extrabold text-lg flex items-center justify-center shadow">AP</div>',
+        '        <img src="./icons/icon-192.png" alt="Anotaí Personal" class="w-12 h-12 rounded-2xl object-cover shadow" />',
         '        <div>',
         '          <h1 class="text-xl font-extrabold">Anotaí Personal</h1>',
         '          <p class="text-xs text-slate-500 dark:text-slate-400">Conectado ao Supabase &amp; Tá Pago</p>',
@@ -2543,22 +2926,43 @@
         '      <button onclick="toggleTheme()" class="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">' + (state.theme === 'dark' ? '☀️' : '🌙') + '</button>',
         '    </div>',
         '    <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">',
-        '      <button type="button" onclick="state.authMode='login'; state.authError=''; renderApp();" class="py-2 rounded-lg transition ' + (!isSignup ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm' : 'text-slate-500') + '">Entrar</button>',
-        '      <button type="button" onclick="state.authMode='signup'; state.authError=''; renderApp();" class="py-2 rounded-lg transition ' + (isSignup ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm' : 'text-slate-500') + '">Criar Conta Personal</button>',
+        '      <button type="button" onclick="state.authMode=\'login\'; state.authError=\'\'; renderApp();" class="py-2 rounded-lg transition ' + (!isSignup ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm' : 'text-slate-500') + '">Entrar</button>',
+        '      <button type="button" onclick="state.authMode=\'signup\'; state.authError=\'\'; renderApp();" class="py-2 rounded-lg transition ' + (isSignup ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm' : 'text-slate-500') + '">Criar Conta Personal</button>',
         '    </div>',
-        (state.authError ? '<div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">' + state.authError + '</div>' : ''),
+        errorBox,
         '    <form onsubmit="handleAuthSubmit(event)" class="space-y-3">',
-        (isSignup ? '<div><label class="block text-xs font-bold mb-1">Nome Completo</label><input id="authName" type="text" required placeholder="Ex.: Gabriel Crepaldi" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>' : ''),
+        nameField,
         '      <div><label class="block text-xs font-bold mb-1">E-mail</label><input id="authEmail" type="email" required placeholder="seuemail@dominio.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>',
-        (isSignup ? '<div><label class="block text-xs font-bold mb-1">WhatsApp / Telefone</label><input id="authPhone" type="text" placeholder="(16) 99999-9999" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>' : ''),
+        phoneField,
         '      <div><label class="block text-xs font-bold mb-1">Senha</label><input id="authPassword" type="password" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" /></div>',
-        '      <button type="submit" ' + (state.authLoading ? 'disabled' : '') + ' class="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold shadow-sm transition">' + (state.authLoading ? 'Conectando...' : (isSignup ? 'Criar Conta & Gerar Meu Código' : 'Entrar no Painel')) + '</button>',
+        '      <button type="submit" ' + (state.authLoading ? 'disabled' : '') + ' class="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-extrabold shadow-sm transition">' + submitLabel + '</button>',
         '    </form>',
         '    <div class="pt-3 border-t border-slate-200 dark:border-slate-800 text-center">',
         '      <button type="button" onclick="state.demoBypass=true; renderApp();" class="text-xs font-semibold text-slate-500 hover:text-brand-600 underline">Continuar no modo demonstração local sem login</button>',
         '    </div>',
         '  </div>',
         '</div>'
+      ].join('\n');
+    }
+
+
+    function renderWelcomeBanner() {
+      const firstName = getPersonalFirstName();
+      const code = getPersonalCode();
+
+      return [
+        '<section class="mb-4 rounded-2xl px-4 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-3">',
+        '  <div class="flex items-center gap-2.5 flex-wrap">',
+        '    <h2 class="text-base sm:text-lg font-extrabold tracking-tight">Olá, ' + firstName + '!</h2>',
+        '    <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 border border-brand-500/20">Código: ' + code + '</span>',
+        '    <span class="text-xs text-slate-500 dark:text-slate-400">Use o código no Tá Pago para vincular alunos.</span>',
+        '  </div>',
+        '  <div class="flex items-center gap-2 flex-wrap">',
+        '    <button type="button" onclick="copyPersonalInviteCode()" class="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 border border-brand-500/25 text-xs font-bold hover:bg-brand-100 transition">📋 Copiar Código</button>',
+        '    <button type="button" onclick="shareInviteWhatsapp()" class="px-3 py-1.5 rounded-xl bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400 border border-pago-500/25 text-xs font-bold hover:bg-pago-100 transition">💬 Convite WhatsApp</button>',
+        '    <button type="button" onclick="setTab(\'hoje\'); state.addingNewAgenda=true; renderApp();" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition">+ Nova Aula</button>',
+        '  </div>',
+        '</section>'
       ].join('\n');
     }
 
@@ -2583,6 +2987,7 @@
       root.innerHTML = [
         renderTopHeader(),
         '<main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex-1">',
+        renderWelcomeBanner(),
         activeViewHtml,
         '</main>'
       ].join('\n');
