@@ -1649,9 +1649,7 @@
         rep.loadHighlights.map(function (h) {
           return '• ' + h.name + ': ' + h.peakLoadKg + ' kg (' + (h.diffKg >= 0 ? '+' : '') + h.diffKg + ' kg vs. ciclo anterior)';
         }).join.join('\n')
-')
-      ].filter(Boolean).join('
-');
+      ].filter(Boolean).join('');
 
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(lines);
