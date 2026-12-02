@@ -88,6 +88,23 @@
       { id: 'TICKET_MEDIO', label: 'TICKET MÉDIO', sub: 'Média por aluno ativo no período selecionado', tone: 'indigo', icon: 'Ø' }
     ];
 
+    
+    const EXERCISE_LIBRARY = [
+      { id: 'lib-1', name: 'Elevação Pélvica com Barra', muscle: 'Glúteos', equipment: 'Barra', level: 'Intermediário', substitutes: ['Elevação Pélvica na Máquina Articulada', 'Glute Bridge no Solo com Anilhas', 'Cadeira Abdutora + Extensão de Quadril no Cabo'] },
+      { id: 'lib-2', name: 'Elevação Pélvica na Máquina Articulada', muscle: 'Glúteos', equipment: 'Máquina', level: 'Iniciante', substitutes: ['Elevação Pélvica com Barra', 'Agachamento Sumô com Halter', 'Coice na Polia Baixa'] },
+      { id: 'lib-3', name: 'Leg Press 45°', muscle: 'Quadríceps', equipment: 'Máquina', level: 'Iniciante', substitutes: ['Agachamento Hack Machine', 'Agachamento Livre com Barra', 'Afundo com Halteres'] },
+      { id: 'lib-4', name: 'Agachamento Búlgaro', muscle: 'Glúteos', equipment: 'Halteres', level: 'Avançado', substitutes: ['Afundo Estático com Halteres', 'Subida no Banco (Step-Up)', 'Leg Press Unilateral'] },
+      { id: 'lib-5', name: 'Supino Reto com Halteres', muscle: 'Peitoral', equipment: 'Halteres', level: 'Iniciante', substitutes: ['Supino Reto com Barra', 'Supino Articulado na Máquina', 'Flexão de Braços com Carga'] },
+      { id: 'lib-6', name: 'Supino Inclinado com Halteres', muscle: 'Peitoral', equipment: 'Halteres', level: 'Intermediário', substitutes: ['Supino Inclinado na Máquina', 'Crucifixo Inclinado com Halteres', 'Crossover Polia Baixa'] },
+      { id: 'lib-7', name: 'Puxada Frontal Aberta na Polia', muscle: 'Costas', equipment: 'Polia', level: 'Iniciante', substitutes: ['Puxada Neutra com Triângulo', 'Barra Fixa Assistida (Graviton)', 'Remada Curvada com Halteres'] },
+      { id: 'lib-8', name: 'Remada Curvada com Barra', muscle: 'Costas', equipment: 'Barra', level: 'Intermediário', substitutes: ['Remada Baixa Sentada na Polia', 'Remada Unilateral Serrote com Halter', 'Remada Cavalinho Apoiada'] },
+      { id: 'lib-9', name: 'Desenvolvimento com Halteres', muscle: 'Ombros', equipment: 'Halteres', level: 'Iniciante', substitutes: ['Desenvolvimento na Máquina', 'Elevação Lateral com Halteres', 'Desenvolvimento Militar com Barra'] },
+      { id: 'lib-10', name: 'Cadeira Extensora', muscle: 'Quadríceps', equipment: 'Máquina', level: 'Iniciante', substitutes: ['Agachamento Sissy / Banco', 'Leg Press 45° Pés Baixos', 'Passada Caminhando'] },
+      { id: 'lib-11', name: 'Mesa Flexora', muscle: 'Posteriores', equipment: 'Máquina', level: 'Iniciante', substitutes: ['Cadeira Flexora', 'Stiff com Barra ou Halteres', 'Flexão Nórdica Assistida'] },
+      { id: 'lib-12', name: 'Tríceps Pulley Corda', muscle: 'Tríceps', equipment: 'Polia', level: 'Iniciante', substitutes: ['Tríceps Testa com Halteres', 'Tríceps Francês na Polia', 'Mergulho no Banco'] },
+      { id: 'lib-13', name: 'Rosca Direta com Barra W', muscle: 'Bíceps', equipment: 'Barra', level: 'Iniciante', substitutes: ['Rosca Alternada com Halteres', 'Rosca Martelo com Halteres', 'Rosca Scott na Máquina'] }
+    ];
+
     const FATIGUE_METRICS = [
       {
         id: 'volume_semanal',
@@ -161,6 +178,21 @@
         isOnline: true,
         lastSyncAt: 'Hoje, 11:05',
         syncQueue: [],
+        reviewHistory: [
+          {
+            id: 'rvh-0',
+            studentName: 'Camila Rocha',
+            exerciseName: 'Leg Press 45°',
+            decision: 'Aceito só para o dia',
+            date: '28/11/2026',
+            detail: 'Executado com 155 kg no Tá Pago (mantida prescrição base de 150 kg).'
+          }
+        ],
+        libraryFilterMuscle: 'TODOS',
+        libraryFilterEquip: 'TODOS',
+        librarySearch: '',
+        selectedLibraryExId: 'lib-1',
+        showRetentionPanel: true,
         syncLogs: [
           { id: 'sl-1', time: 'Hoje, 07:16', origin: 'Aluno / Tá Pago', text: 'Camila Rocha enviou alterações de carga e exercício pelo Tá Pago (pendente revisão).' },
           { id: 'sl-2', time: 'Ontem, 21:15', origin: 'Personal', text: 'Personal configurou modelo de cobrança e alertas de pacote/fechamento.' }
@@ -199,6 +231,12 @@
             taPagoLinked: true,
             taPagoCode: 'PERS-GAB01',
             unreadStudentWorkout: true,
+            daysWithoutTraining: 1,
+            missedCount: 0,
+            checkIns: [
+              { id: 'ci-1', date: '01/12/2026', energy: 4, sleep: 4, soreness: 2, painNote: 'Sem dor no joelho esquerdo; ótima disposição.', rpeSession: 8.5, origin: 'Aluno / Tá Pago' },
+              { id: 'ci-2', date: '26/11/2026', energy: 3, sleep: 3, soreness: 3, painNote: 'Leve cansaço posterior após treino de glúteos.', rpeSession: 8.0, origin: 'Personal' }
+            ],
             lastSyncLabel: 'Hoje, 07:16 (Aluno / Tá Pago)',
             fatigueMetric: 'volume_semanal',
             billingConfig: {
@@ -322,6 +360,11 @@
             taPagoLinked: true,
             taPagoCode: 'PERS-GAB01',
             unreadStudentWorkout: false,
+            daysWithoutTraining: 6,
+            missedCount: 3,
+            checkIns: [
+              { id: 'ci-201', date: '25/11/2026', energy: 2, sleep: 2, soreness: 4, painNote: 'Semana corrida no trabalho, sono curto (5h) e cansaço elevado.', rpeSession: 8.5, origin: 'Aluno / Tá Pago' }
+            ],
             lastSyncLabel: 'Ontem, 18:40 (Personal)',
             fatigueMetric: 'srpe',
             billingConfig: {
@@ -418,6 +461,11 @@
             taPagoLinked: true,
             taPagoCode: 'PERS-GAB01',
             unreadStudentWorkout: false,
+            daysWithoutTraining: 2,
+            missedCount: 0,
+            checkIns: [
+              { id: 'ci-301', date: '30/11/2026', energy: 5, sleep: 5, soreness: 2, painNote: 'Excelente recuperação pós-rodagem de 9.2 km.', rpeSession: 8.5, origin: 'Aluno / Tá Pago' }
+            ],
             lastSyncLabel: 'Ontem, 21:45 (Aluno / Tá Pago)',
             fatigueMetric: 'queda_carga',
             billingConfig: {
@@ -1316,6 +1364,304 @@
       renderApp();
     }
 
+    
+    function computePortfolioAlerts() {
+      const alerts = [];
+      (state.students || []).forEach(function (st) {
+        const daysOff = Number(st.daysWithoutTraining || 0);
+        const missed = Number(st.missedCount || 0);
+        const cfg = st.billingConfig || {};
+        const lastCheckIn = (st.checkIns && st.checkIns[0]) || null;
+        const stCharges = (state.charges || []).filter(function (c) {
+          return c.studentId === st.id || c.studentName === st.name;
+        });
+        const overdueCharge = stCharges.find(function (c) { return c.status === 'Atrasado'; });
+        const dueSoonCharge = stCharges.find(function (c) { return c.status === 'A vencer'; });
+        const pendingRev = (state.pendingReviews || []).filter(function (r) { return r.studentId === st.id; });
+
+        if (pendingRev.length > 0) {
+          alerts.push({
+            id: 'al-rev-' + st.id,
+            studentId: st.id,
+            studentName: st.name,
+            severity: 'amber',
+            category: 'Revisão de Treino',
+            title: pendingRev.length + ' alteração(ões) enviada(s) pelo Tá Pago',
+            actionLabel: 'Revisar Ficha',
+            targetTab: 'alunos',
+            targetSubTab: 'treino'
+          });
+        }
+        if (daysOff >= 5) {
+          alerts.push({
+            id: 'al-inact-' + st.id,
+            studentId: st.id,
+            studentName: st.name,
+            severity: 'rose',
+            category: 'Risco de Abandono',
+            title: 'Há ' + daysOff + ' dias sem registrar treino',
+            actionLabel: 'Abrir Aluno',
+            targetTab: 'alunos',
+            targetSubTab: 'checkin'
+          });
+        }
+        if (missed >= 3) {
+          alerts.push({
+            id: 'al-miss-' + st.id,
+            studentId: st.id,
+            studentName: st.name,
+            severity: 'rose',
+            category: 'Frequência Baixa',
+            title: missed + ' faltas acumuladas no ciclo',
+            actionLabel: 'Ver Agenda',
+            targetTab: 'hoje',
+            targetSubTab: 'treino'
+          });
+        }
+        if (cfg.model === 'pacote' && Number(cfg.packageRemainingLessons) <= Number(cfg.alertThreshold || 2)) {
+          alerts.push({
+            id: 'al-pkg-' + st.id,
+            studentId: st.id,
+            studentName: st.name,
+            severity: 'amber',
+            category: 'Pacote Acabando',
+            title: 'Restam ' + cfg.packageRemainingLessons + ' aula(s) no pacote',
+            actionLabel: 'Renovar Pacote',
+            targetTab: 'alunos',
+            targetSubTab: 'bio'
+          });
+        }
+        if (overdueCharge) {
+          alerts.push({
+            id: 'al-ovd-' + st.id,
+            studentId: st.id,
+            studentName: st.name,
+            severity: 'rose',
+            category: 'Financeiro Vencido',
+            title: 'Cobrança vencida: ' + formatBRL(overdueCharge.amount) + ' (' + overdueCharge.dueDate + ')',
+            actionLabel: 'Ir p/ Financeiro',
+            targetTab: 'financeiro',
+            targetSubTab: 'bio'
+          });
+        } else if (dueSoonCharge) {
+          alerts.push({
+            id: 'al-due-' + st.id,
+            studentId: st.id,
+            studentName: st.name,
+            severity: 'indigo',
+            category: 'Vencimento Próximo',
+            title: 'Cobrança a vencer em ' + dueSoonCharge.dueDate + ' (' + formatBRL(dueSoonCharge.amount) + ')',
+            actionLabel: 'Enviar Lembrete',
+            targetTab: 'financeiro',
+            targetSubTab: 'bio'
+          });
+        }
+        if (lastCheckIn && (Number(lastCheckIn.energy) <= 2 || Number(lastCheckIn.sleep) <= 2 || Number(lastCheckIn.soreness) >= 4)) {
+          alerts.push({
+            id: 'al-well-' + st.id,
+            studentId: st.id,
+            studentName: st.name,
+            severity: 'amber',
+            category: 'Fadiga / Bem-estar',
+            title: 'Check-in com disposição/sono baixos (' + lastCheckIn.date + ')',
+            actionLabel: 'Ver Check-in',
+            targetTab: 'alunos',
+            targetSubTab: 'checkin'
+          });
+        }
+      });
+      return alerts;
+    }
+
+    function openAlertTarget(studentId, tab, subTab) {
+      if (studentId) state.selectedStudentId = studentId;
+      if (subTab) state.studentSubTab = subTab;
+      if (tab) state.activeTab = tab;
+      saveState();
+      renderApp();
+    }
+
+    function addStudentCheckIn(studentId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      const energy = Number(document.getElementById('ciEnergy').value) || 4;
+      const sleep = Number(document.getElementById('ciSleep').value) || 4;
+      const soreness = Number(document.getElementById('ciSoreness').value) || 2;
+      const rpeSession = Number(document.getElementById('ciRpe').value) || 8.0;
+      const painNote = (document.getElementById('ciPainNote').value || '').trim() || 'Sem dores ou intercorrências relatadas.';
+      const origin = document.getElementById('ciOrigin').value || 'Aluno / Tá Pago';
+
+      applyAction(origin, 'Check-in de bem-estar registrado para ' + st.name, function () {
+        st.checkIns = st.checkIns || [];
+        st.checkIns.unshift({
+          id: 'ci-' + Date.now(),
+          date: '02/12/2026',
+          energy: energy,
+          sleep: sleep,
+          soreness: soreness,
+          painNote: painNote,
+          rpeSession: rpeSession,
+          origin: origin
+        });
+        st.daysWithoutTraining = 0;
+      });
+    }
+
+    function addLibraryExerciseToStudent(studentId, libId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      const item = EXERCISE_LIBRARY.find(function (x) { return x.id === libId; });
+      if (!st || !item) return;
+
+      const newEx = {
+        id: 'ex-' + Date.now(),
+        name: item.name,
+        muscle: item.muscle,
+        sets: 4,
+        reps: '10-12',
+        loadKg: 25,
+        restSec: 90,
+        rpe: 8.0,
+        refLoadKg: 25,
+        setBySetEnabled: true,
+        setEntries: buildDefaultSetChain(25, '10-12', 8.0, 90),
+        lastOrigin: 'Personal',
+        lastUpdated: 'Hoje, ' + currentTimeShort()
+      };
+
+      applyAction('Personal', 'Exercício "' + item.name + '" incluído pela Biblioteca', function () {
+        st.exercises.push(newEx);
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: st.workoutTitle,
+        exercises: st.exercises
+      });
+    }
+
+    function substituteStudentExercise(studentId, exId, newName) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st || !newName) return;
+      const ex = st.exercises.find(function (e) { return e.id === exId; });
+      if (!ex) return;
+      const oldName = ex.name;
+
+      applyAction('Personal', 'Substituiu "' + oldName + '" por "' + newName + '"', function () {
+        ex.name = newName;
+        ex.lastOrigin = 'Personal';
+        ex.lastUpdated = 'Hoje, ' + currentTimeShort();
+      }, {
+        type: 'save_template',
+        linkId: st.id,
+        templateId: st.templateId,
+        athleteId: st.athleteId,
+        title: st.workoutTitle,
+        exercises: st.exercises
+      });
+    }
+
+    function findSmartSubstitutes(exerciseName, muscle) {
+      const qName = String(exerciseName || '').toLowerCase();
+      const qMuscle = String(muscle || '').toLowerCase();
+      const exact = EXERCISE_LIBRARY.find(function (item) {
+        return item.name.toLowerCase() === qName || qName.indexOf(item.name.toLowerCase()) !== -1;
+      });
+      if (exact && Array.isArray(exact.substitutes)) {
+        return exact.substitutes.slice(0, 3);
+      }
+      const sameMuscle = EXERCISE_LIBRARY.filter(function (item) {
+        return item.muscle.toLowerCase() === qMuscle && item.name.toLowerCase() !== qName;
+      }).map(function (item) { return item.name; });
+      if (sameMuscle.length > 0) return sameMuscle.slice(0, 3);
+      return ['Variação Unilateral com Halteres', 'Variação Guiada na Máquina', 'Variação na Polia com Controle Excêntrico'];
+    }
+
+    function buildMonthlyReportData(student) {
+      const exList = student.exercises || [];
+      const exMetrics = exList.map(getExerciseMetrics);
+      const totalStrengthVol = exMetrics.reduce(function (a, b) { return a + b.volumeKg; }, 0);
+      const cardioList = student.cardioWorkouts || [];
+      const totalCardioMin = cardioList.reduce(function (a, c) { return a + (Number(c.durationMin) || 0); }, 0);
+      const totalCardioKm = cardioList.reduce(function (a, c) { return a + (Number(c.distanceKm) || 0); }, 0);
+      const logsCount = (student.workoutLogs || []).length + cardioList.length;
+      const plannedSessions = 16;
+      const freqPct = Math.min(100, Math.round(((logsCount + 10) / plannedSessions) * 100));
+
+      const bios = student.bioimpedance || [];
+      const firstBio = bios[0] || null;
+      const lastBio = bios[bios.length - 1] || null;
+      const deltaWeight = (firstBio && lastBio && firstBio.id !== lastBio.id) ? Number((lastBio.weightKg - firstBio.weightKg).toFixed(1)) : 0;
+      const deltaFat = (firstBio && lastBio && firstBio.id !== lastBio.id) ? Number((lastBio.bodyFatPct - firstBio.bodyFatPct).toFixed(1)) : 0;
+      const deltaMuscle = (firstBio && lastBio && firstBio.id !== lastBio.id) ? Number((lastBio.skeletalMuscleKg - firstBio.skeletalMuscleKg).toFixed(1)) : 0;
+
+      const checkIns = student.checkIns || [];
+      const avgEnergy = checkIns.length ? (checkIns.reduce(function (a, c) { return a + Number(c.energy || 0); }, 0) / checkIns.length).toFixed(1) : '—';
+      const avgSleep = checkIns.length ? (checkIns.reduce(function (a, c) { return a + Number(c.sleep || 0); }, 0) / checkIns.length).toFixed(1) : '—';
+
+      const loadHighlights = exList.map(function (ex) {
+        const m = getExerciseMetrics(ex);
+        const diff = Number((m.peakLoadKg - (Number(ex.refLoadKg) || m.peakLoadKg)).toFixed(1));
+        return {
+          name: ex.name,
+          peakLoadKg: m.peakLoadKg,
+          diffKg: diff,
+          volumeKg: m.volumeKg
+        };
+      });
+
+      return {
+        studentName: student.name,
+        goal: student.goal,
+        periodLabel: formatMonthLabel(state.financePeriod === 'ALL' ? '2026-12' : state.financePeriod),
+        freqPct: freqPct,
+        sessionsCompleted: logsCount + 10,
+        plannedSessions: plannedSessions,
+        totalStrengthVol: totalStrengthVol,
+        totalCardioMin: totalCardioMin,
+        totalCardioKm: Number(totalCardioKm.toFixed(1)),
+        firstBio: firstBio,
+        lastBio: lastBio,
+        deltaWeight: deltaWeight,
+        deltaFat: deltaFat,
+        deltaMuscle: deltaMuscle,
+        avgEnergy: avgEnergy,
+        avgSleep: avgSleep,
+        loadHighlights: loadHighlights
+      };
+    }
+
+    function copyMonthlyReportWhatsapp(studentId) {
+      const st = state.students.find(function (s) { return s.id === studentId; });
+      if (!st) return;
+      const rep = buildMonthlyReportData(st);
+      const lines = [
+        '📊 *Relatório de Evolução — ' + rep.studentName + '*',
+        'Período: ' + rep.periodLabel + ' | Objetivo: ' + rep.goal,
+        '',
+        '✅ *Frequência & Consistência:* ' + rep.freqPct + '% (' + rep.sessionsCompleted + '/' + rep.plannedSessions + ' sessões)',
+        '🏋️ *Volume de Força:* ' + rep.totalStrengthVol.toLocaleString('pt-BR') + ' kg·reps',
+        '🏃 *Cardio Acumulado:* ' + rep.totalCardioMin + ' min (' + rep.totalCardioKm + ' km)',
+        rep.lastBio ? ('⚖️ *Composição Corporal:* Peso ' + rep.lastBio.weightKg + ' kg (' + (rep.deltaWeight >= 0 ? '+' : '') + rep.deltaWeight + ' kg) | Gordura ' + rep.lastBio.bodyFatPct + '% (' + (rep.deltaFat >= 0 ? '+' : '') + rep.deltaFat + '%) | Músculo ' + rep.lastBio.skeletalMuscleKg + ' kg (' + (rep.deltaMuscle >= 0 ? '+' : '') + rep.deltaMuscle + ' kg)') : '',
+        '🔋 *Check-in Médio:* Disposição ' + rep.avgEnergy + '/5 | Sono ' + rep.avgSleep + '/5',
+        '',
+        '🚀 *Destaques de Carga:*',
+        rep.loadHighlights.map(function (h) {
+          return '• ' + h.name + ': ' + h.peakLoadKg + ' kg (' + (h.diffKg >= 0 ? '+' : '') + h.diffKg + ' kg vs. ciclo anterior)';
+        }).join('
+')
+      ].filter(Boolean).join('
+');
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(lines);
+      }
+      applyAction('Personal', 'Relatório mensal de evolução copiado para envio a ' + st.name, function () {});
+      alert('Relatório mensal pronto e copiado para o WhatsApp:
+
+' + lines);
+    }
+
     function resolveReview(reviewId, mode) {
       const revPreview = state.pendingReviews.find(function (r) { return r.id === reviewId; });
       const stPreview = revPreview ? state.students.find(function (s) { return s.id === revPreview.studentId; }) : null;
@@ -1348,6 +1694,15 @@
           }
         }
 
+        state.reviewHistory = state.reviewHistory || [];
+        state.reviewHistory.unshift({
+          id: 'rvh-' + Date.now(),
+          studentName: rev.studentName,
+          exerciseName: rev.exerciseName,
+          decision: mode === 'update_future' ? 'Aceito e atualizado nos próximos' : (mode === 'reject' ? 'Recusado (mantida ficha original)' : 'Aceito só para o dia'),
+          date: '02/12/2026',
+          detail: rev.executedText
+        });
         state.pendingReviews.splice(revIndex, 1);
         if (st && !state.pendingReviews.some(function (r) { return r.studentId === st.id; })) {
           st.unreadStudentWorkout = false;
@@ -1356,6 +1711,13 @@
           cloudOp.exercises = st.exercises;
         }
       }, cloudOp);
+    }
+
+    function resolveAllReviewsForStudent(studentId, mode) {
+      const list = state.pendingReviews.filter(function (r) { return r.studentId === studentId; });
+      list.forEach(function (rv) {
+        resolveReview(rv.id, mode);
+      });
     }
 
     function triggerAgendaChargeIcon(agendaId) {
@@ -2590,6 +2952,7 @@
               '  <div class="flex flex-wrap items-center gap-2 pt-1">',
               '    <button onclick="resolveReview(\'' + rv.id + '\', \'day_only\')" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-bold hover:border-brand-500">Aceitar só para o dia</button>',
               '    <button onclick="resolveReview(\'' + rv.id + '\', \'update_future\')" class="px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm">Aceitar e alterar os próximos</button>',
+              '    <button onclick="resolveReview(\'' + rv.id + '\', \'reject\')" class="px-3 py-1.5 rounded-xl border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-50 dark:hover:bg-rose-500/10">Manter ficha original</button>',
               '  </div>',
               '</div>'
             ].join('\n');
@@ -2617,6 +2980,9 @@
 
       const subTabsHtml = [
         { id: 'treino', label: 'Treino (Série a Série) & Cardio' },
+        { id: 'biblioteca', label: 'Biblioteca & Substitutos' },
+        { id: 'checkin', label: 'Check-in & Bem-estar' },
+        { id: 'relatorio', label: 'Relatório Mensal' },
         { id: 'fadiga', label: 'Músculos & Fadiga' },
         { id: 'bio', label: 'Anamnese, Bio & Cobrança' }
       ].map(function (sub) {
@@ -2675,6 +3041,14 @@
             '    </div>',
             '  </div>',
             detailBlock,
+            (function () {
+              const subs = findSmartSubstitutes(ex.name, ex.muscle);
+              return '<div class="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center gap-1.5 text-[11px]"><span class="font-bold text-slate-500">Substitutos rápidos:</span>' +
+                subs.map(function (subName) {
+                  return '<button type="button" onclick="substituteStudentExercise(\'' + student.id + '\', \'' + ex.id + '\', \'' + subName.replace(/'/g, "\\'") + '\')" title="Trocar este exercício pelo substituto" class="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-brand-500 text-slate-700 dark:text-slate-200 font-semibold transition">⇄ ' + subName + '</button>';
+                }).join('') +
+              '</div>';
+            })(),
             '</div>'
           ].join('\n');
         }).join('\n');
@@ -2731,6 +3105,154 @@
           '  </div>',
           '  <div class="space-y-2">' + cardioItems + '</div>',
           '</div>',
+          '</div>'
+        ].join('\n');
+      } else if (state.studentSubTab === 'biblioteca') {
+        const musclesList = ['TODOS', 'Glúteos', 'Quadríceps', 'Posteriores', 'Peitoral', 'Costas', 'Ombros', 'Bíceps', 'Tríceps'];
+        const equipList = ['TODOS', 'Barra', 'Halteres', 'Máquina', 'Polia'];
+        const qLib = (state.librarySearch || '').toLowerCase().trim();
+        const filteredLib = EXERCISE_LIBRARY.filter(function (item) {
+          const okMuscle = state.libraryFilterMuscle === 'TODOS' || item.muscle === state.libraryFilterMuscle;
+          const okEquip = state.libraryFilterEquip === 'TODOS' || item.equipment === state.libraryFilterEquip;
+          const okQuery = !qLib || item.name.toLowerCase().indexOf(qLib) !== -1 || item.muscle.toLowerCase().indexOf(qLib) !== -1;
+          return okMuscle && okEquip && okQuery;
+        });
+
+        const muscleOpts = musclesList.map(function (m) {
+          return '<option value="' + m + '"' + (state.libraryFilterMuscle === m ? ' selected' : '') + '>' + (m === 'TODOS' ? 'Todos os grupos musculares' : m) + '</option>';
+        }).join('');
+        const equipOpts = equipList.map(function (eq) {
+          return '<option value="' + eq + '"' + (state.libraryFilterEquip === eq ? ' selected' : '') + '>' + (eq === 'TODOS' ? 'Todos os equipamentos' : eq) + '</option>';
+        }).join('');
+
+        const libCards = filteredLib.length === 0
+          ? '<div class="p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">Nenhum exercício encontrado para esse filtro.</div>'
+          : filteredLib.map(function (item) {
+              const subsHtml = (item.substitutes || []).map(function (sub) {
+                return '<span class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold">' + sub + '</span>';
+              }).join('');
+              return [
+                '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">',
+                '  <div class="flex flex-wrap items-center justify-between gap-2">',
+                '    <div>',
+                '      <div class="flex items-center gap-2 flex-wrap">',
+                '        <span class="font-extrabold text-sm">' + item.name + '</span>',
+                '        <span class="text-xs px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 font-bold">' + item.muscle + '</span>',
+                '        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold">' + item.equipment + ' • ' + item.level + '</span>',
+                '      </div>',
+                '    </div>',
+                '    <button type="button" onclick="addLibraryExerciseToStudent(\'' + student.id + '\', \'' + item.id + '\')" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm">+ Adicionar na Ficha</button>',
+                '  </div>',
+                '  <div class="text-xs flex flex-wrap items-center gap-1.5">',
+                '    <span class="font-bold text-slate-500">3 Substitutos recomendados:</span>',
+                subsHtml,
+                '  </div>',
+                '</div>'
+              ].join('\n');
+            }).join('\n');
+
+        bodyHtml = [
+          '<div class="space-y-4">',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">',
+          '    <div>',
+          '      <div class="font-extrabold text-sm">Biblioteca Inteligente &amp; Exercícios Substitutos</div>',
+          '      <div class="text-xs text-slate-500">Filtre por grupo muscular ou equipamento e veja 3 substitutos equivalentes para montar ou adaptar o treino de ' + student.name + '.</div>',
+          '    </div>',
+          '    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">',
+          '      <input type="text" placeholder="Buscar exercício..." value="' + (state.librarySearch || '') + '" oninput="state.librarySearch=this.value; saveState(); renderApp();" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+          '      <select onchange="state.libraryFilterMuscle=this.value; saveState(); renderApp();" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold">' + muscleOpts + '</select>',
+          '      <select onchange="state.libraryFilterEquip=this.value; saveState(); renderApp();" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold">' + equipOpts + '</select>',
+          '    </div>',
+          '  </div>',
+          '  <div class="space-y-2.5">' + libCards + '</div>',
+          '</div>'
+        ].join('\n');
+      } else if (state.studentSubTab === 'checkin') {
+        const checkIns = student.checkIns || [];
+        const checkInRows = checkIns.length === 0
+          ? '<div class="p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-500">Nenhum check-in registrado ainda para este aluno.</div>'
+          : checkIns.map(function (ci) {
+              const originCls = ci.origin === 'Aluno / Tá Pago'
+                ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300'
+                : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
+              return [
+                '<div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">',
+                '  <div class="flex flex-wrap items-center justify-between gap-2">',
+                '    <div class="flex items-center gap-2 flex-wrap">',
+                '      <strong>' + ci.date + '</strong>',
+                '      <span class="px-2 py-0.5 rounded-full bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400 font-bold">Disposição: ' + ci.energy + '/5</span>',
+                '      <span class="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 font-bold">Sono: ' + ci.sleep + '/5</span>',
+                '      <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 font-bold">Dor/Fadiga: ' + ci.soreness + '/5</span>',
+                '      <span class="text-slate-500">PSE Treino: <strong>' + ci.rpeSession + '</strong></span>',
+                '    </div>',
+                '    <span class="font-bold px-2 py-0.5 rounded-full ' + originCls + '">' + ci.origin + '</span>',
+                '  </div>',
+                '  <div class="text-slate-600 dark:text-slate-300">' + ci.painNote + '</div>',
+                '</div>'
+              ].join('\n');
+            }).join('\n');
+
+        bodyHtml = [
+          '<div class="space-y-4">',
+          '  <div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3 text-xs">',
+          '    <div>',
+          '      <div class="font-extrabold text-sm">Check-in Rápido de Bem-estar &amp; Recuperação</div>',
+          '      <div class="text-slate-500">Registra disposição, qualidade do sono, dor muscular e percepção de esforço (enviado pelo Tá Pago ou preenchido pelo Personal).</div>',
+          '    </div>',
+          '    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Disposição (1–5)</span><select id="ciEnergy" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="5">5 — Excelente</option><option value="4" selected>4 — Boa</option><option value="3">3 — Moderada</option><option value="2">2 — Baixa</option><option value="1">1 — Exausto</option></select></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Sono (1–5)</span><select id="ciSleep" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="5">5 — Reparador</option><option value="4" selected>4 — Bom</option><option value="3">3 — Regular</option><option value="2">2 — Curto / Ruim</option><option value="1">1 — Péssimo</option></select></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Dor / Fadiga (1–5)</span><select id="ciSoreness" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="1">1 — Nenhuma</option><option value="2" selected>2 — Leve</option><option value="3">3 — Moderada</option><option value="4">4 — Alta</option><option value="5">5 — Crítica / Dor articular</option></select></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">PSE Sessão (1–10)</span><input id="ciRpe" type="number" step="0.5" min="1" max="10" value="8.0" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" /></label>',
+          '      <label class="space-y-1"><span class="text-slate-500 font-semibold">Origem</span><select id="ciOrigin" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"><option value="Aluno / Tá Pago">Aluno / Tá Pago</option><option value="Personal">Personal</option></select></label>',
+          '    </div>',
+          '    <div class="flex flex-wrap items-center gap-2">',
+          '      <input id="ciPainNote" type="text" placeholder="Relato de dor, desconforto ou observação do dia..." class="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />',
+          '      <button type="button" onclick="addStudentCheckIn(\'' + student.id + '\')" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">+ Salvar Check-in</button>',
+          '    </div>',
+          '  </div>',
+          '  <div class="space-y-2">' + checkInRows + '</div>',
+          '</div>'
+        ].join('\n');
+      } else if (state.studentSubTab === 'relatorio') {
+        const rep = buildMonthlyReportData(student);
+        const revHist = (state.reviewHistory || []).filter(function (h) { return h.studentName === student.name; });
+
+        const loadRows = rep.loadHighlights.map(function (h) {
+          const badgeCls = h.diffKg > 0
+            ? 'bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400'
+            : (h.diffKg < 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300');
+          return '<div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"><div><strong>' + h.name + '</strong> <span class="text-slate-500">• Volume: ' + h.volumeKg.toLocaleString('pt-BR') + ' kg·reps</span></div><div class="flex items-center gap-2"><strong>Pico: ' + h.peakLoadKg + ' kg</strong><span class="px-2 py-0.5 rounded-full font-bold ' + badgeCls + '">' + (h.diffKg >= 0 ? '+' : '') + h.diffKg + ' kg</span></div></div>';
+        }).join('\n');
+
+        const histHtml = revHist.length > 0
+          ? '<div class="rounded-xl p-4 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2 text-xs"><div class="font-bold text-sm">Histórico de Revisões Aprovadas / Decididas</div>' +
+            revHist.map(function (h) {
+              return '<div class="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap justify-between gap-2"><span><strong>' + h.date + '</strong> — ' + h.exerciseName + ' (' + h.detail + ')</span><span class="font-bold text-brand-600 dark:text-brand-400">' + h.decision + '</span></div>';
+            }).join('') + '</div>'
+          : '';
+
+        bodyHtml = [
+          '<div class="space-y-4">',
+          '  <div class="rounded-2xl p-5 border border-brand-500/30 bg-gradient-to-br from-brand-50/60 via-white to-pago-50/40 dark:from-brand-500/10 dark:via-slate-900 dark:to-pago-500/10 space-y-4">',
+          '    <div class="flex flex-wrap items-center justify-between gap-3">',
+          '      <div>',
+          '        <span class="text-[11px] font-extrabold uppercase tracking-wider text-brand-600 dark:text-brand-400">Relatório Consolidado • ' + rep.periodLabel + '</span>',
+          '        <h3 class="text-lg font-extrabold mt-0.5">Evolução de ' + rep.studentName + '</h3>',
+          '        <p class="text-xs text-slate-500">Objetivo: ' + rep.goal + '</p>',
+          '      </div>',
+          '      <button type="button" onclick="copyMonthlyReportWhatsapp(\'' + student.id + '\')" class="px-4 py-2.5 rounded-xl bg-pago-600 hover:bg-pago-700 text-white text-xs font-bold shadow-sm">📲 Copiar Relatório p/ WhatsApp</button>',
+          '    </div>',
+          '    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">',
+          '      <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Frequência</div><div class="text-xl font-extrabold text-pago-600 dark:text-pago-400 mt-0.5">' + rep.freqPct + '%</div><div class="text-[11px] text-slate-500">' + rep.sessionsCompleted + '/' + rep.plannedSessions + ' sessões</div></div>',
+          '      <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Volume Força</div><div class="text-xl font-extrabold text-brand-600 dark:text-brand-400 mt-0.5">' + rep.totalStrengthVol.toLocaleString('pt-BR') + '</div><div class="text-[11px] text-slate-500">kg·reps acumulados</div></div>',
+          '      <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Cardio Total</div><div class="text-xl font-extrabold mt-0.5">' + rep.totalCardioMin + ' min</div><div class="text-[11px] text-slate-500">' + rep.totalCardioKm + ' km percorridos</div></div>',
+          '      <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-slate-500">Bem-estar Médio</div><div class="text-xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">' + rep.avgEnergy + ' / 5</div><div class="text-[11px] text-slate-500">Sono: ' + rep.avgSleep + '/5</div></div>',
+          '    </div>',
+          (rep.lastBio ? '<div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2"><div><strong>Bioimpedância Atual (' + rep.lastBio.date + '):</strong> Peso ' + rep.lastBio.weightKg + ' kg • Gordura ' + rep.lastBio.bodyFatPct + '% • Músculo ' + rep.lastBio.skeletalMuscleKg + ' kg</div><div class="font-bold text-pago-700 dark:text-pago-400">Variação: ' + (rep.deltaWeight >= 0 ? '+' : '') + rep.deltaWeight + ' kg peso | ' + (rep.deltaFat >= 0 ? '+' : '') + rep.deltaFat + '% gord. | ' + (rep.deltaMuscle >= 0 ? '+' : '') + rep.deltaMuscle + ' kg músculo</div></div>' : ''),
+          '    <div class="space-y-2"><div class="text-xs font-bold">Evolução de Cargas por Exercício</div>' + loadRows + '</div>',
+          '  </div>',
+          histHtml,
           '</div>'
         ].join('\n');
       } else if (state.studentSubTab === 'fadiga') {
@@ -2962,7 +3484,49 @@
         '    <button type="button" onclick="shareInviteWhatsapp()" class="px-3 py-1.5 rounded-xl bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400 border border-pago-500/25 text-xs font-bold hover:bg-pago-100 transition">💬 Convite WhatsApp</button>',
         '    <button type="button" onclick="setTab(\'hoje\'); state.addingNewAgenda=true; renderApp();" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition">+ Nova Aula</button>',
         '  </div>',
-        '</section>'
+        '</section>',
+        (function () {
+          const alerts = computePortfolioAlerts();
+          const healthyCount = state.students.filter(function (s) { return Number(s.daysWithoutTraining || 0) < 5 && Number(s.missedCount || 0) < 3; }).length;
+          const riskCount = state.students.filter(function (s) { return Number(s.daysWithoutTraining || 0) >= 5 || Number(s.missedCount || 0) >= 3; }).length;
+          const toggleBtn = '<button type="button" onclick="state.showRetentionPanel=!state.showRetentionPanel; saveState(); renderApp();" class="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline">' + (state.showRetentionPanel ? 'Ocultar detalhes' : 'Ver alertas (' + alerts.length + ')') + '</button>';
+
+          const chipsHtml = state.showRetentionPanel
+            ? '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-3">' + (alerts.length === 0
+              ? '<div class="text-xs text-slate-500 col-span-full">Nenhum alerta pendente — toda a carteira está em dia.</div>'
+              : alerts.map(function (al) {
+                  const toneCls = al.severity === 'rose'
+                    ? 'bg-rose-50/80 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
+                    : (al.severity === 'amber'
+                      ? 'bg-amber-50/80 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200'
+                      : 'bg-indigo-50/80 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-200');
+                  return [
+                    '<div class="rounded-xl p-3 border flex items-center justify-between gap-2 text-xs ' + toneCls + '">',
+                    '  <div class="min-w-0">',
+                    '    <div class="font-extrabold uppercase tracking-wide text-[10px] opacity-80">' + al.category + ' • ' + al.studentName + '</div>',
+                    '    <div class="font-semibold truncate mt-0.5">' + al.title + '</div>',
+                    '  </div>',
+                    '  <button type="button" onclick="openAlertTarget('' + al.studentId + '', '' + al.targetTab + '', '' + al.targetSubTab + '')" class="px-2.5 py-1.5 rounded-lg bg-white/90 dark:bg-slate-900 text-slate-800 dark:text-slate-100 font-bold shrink-0 shadow-sm hover:border-brand-500 border border-slate-200/80 dark:border-slate-700">' + al.actionLabel + '</button>',
+                    '</div>'
+                  ].join('');
+                }).join('')) + '</div>'
+            : '';
+
+          return [
+            '<section class="mb-4 rounded-2xl px-4 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">',
+            '  <div class="flex flex-wrap items-center justify-between gap-2">',
+            '    <div class="flex items-center gap-2.5 flex-wrap text-xs">',
+            '      <span class="font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">Saúde da Carteira &amp; Alertas</span>',
+            '      <span class="px-2.5 py-0.5 rounded-full font-bold bg-pago-50 text-pago-700 dark:bg-pago-500/15 dark:text-pago-400">✓ ' + healthyCount + ' em boa consistência</span>',
+            '      <span class="px-2.5 py-0.5 rounded-full font-bold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400">⚠ ' + riskCount + ' atenção / baixa freq.</span>',
+            '      <span class="px-2.5 py-0.5 rounded-full font-bold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">🔔 ' + alerts.length + ' alerta(s) ativo(s)</span>',
+            '    </div>',
+            toggleBtn,
+            '  </div>',
+            chipsHtml,
+            '</section>'
+          ].join('\n');
+        })()
       ].join('\n');
     }
 
