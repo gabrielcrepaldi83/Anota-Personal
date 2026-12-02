@@ -1648,7 +1648,7 @@
         '🚀 *Destaques de Carga:*',
         rep.loadHighlights.map(function (h) {
           return '• ' + h.name + ': ' + h.peakLoadKg + ' kg (' + (h.diffKg >= 0 ? '+' : '') + h.diffKg + ' kg vs. ciclo anterior)';
-        }).join('
+        }).join.join('\n')
 ')
       ].filter(Boolean).join('
 ');
